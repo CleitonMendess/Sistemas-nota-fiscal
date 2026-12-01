@@ -6,6 +6,11 @@ Sistema de nota fiscal
 
 Plataforma web para controle, aprovação e acompanhamento financeiro de Notas Fiscais de Órteses, Próteses e Materiais Especiais (OPME). O sistema conecta a administração hospitalar e as empresas fornecedoras em um fluxo de faturamento transparente e seguro.
 
+## 📚 Documentação (ler antes de desenvolver)
+
+* **SDD (Spec-Driven Development):** [`specs/README.md`](specs/README.md) — [Constituição](specs/constitution.md) · [Especificação 001](specs/001-gestao-notas-opme/spec.md) · [Plano técnico](specs/001-gestao-notas-opme/plan.md) · [Tarefas](specs/001-gestao-notas-opme/tasks.md)
+* **Documentação completa:** [`docs/README.md`](docs/README.md) — [Visão do produto](docs/01-visao-geral-produto.md) · [Requisitos](docs/02-levantamento-requisitos.md) · [Fluxos e UX](docs/03-fluxos-e-ux.md) · [Modelo de dados](docs/04-modelo-dados.md) · [Contrato da API](docs/05-contrato-api.md) · [Segurança e LGPD](docs/06-seguranca-lgpd.md) · [Plano de testes](docs/07-plano-testes.md) · [Riscos e roadmap](docs/08-riscos-roadmap.md) · [ADRs](docs/09-adrs.md)
+
 ## 🚀 Funcionalidades
 
 ### 🛡️ Módulo Admin (Hospital)
