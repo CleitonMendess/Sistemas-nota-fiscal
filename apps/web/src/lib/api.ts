@@ -21,6 +21,7 @@ export interface UserUiPreferences {
   homeHiddenColumns?: string[];
   homeDefaultSortBy?: 'dataEmissao' | 'dataCirurgia' | 'vencimento' | 'valorTotal';
   homeDefaultOrder?: 'asc' | 'desc';
+  avatarId?: string;
 }
 
 export interface SessionUser {
@@ -90,6 +91,46 @@ interface RequestOptions {
   ifMatch?: number;
   idempotencyKey?: string;
   skipAuth?: boolean;
+}
+
+const responseCache = new Map<string, { expiresAt: number; data: unknown }>();
+const inflightRequests = new Map<string, Promise<unknown>>();
+
+export function invalidateApiCache(prefix?: string) {
+  if (!prefix) {
+    responseCache.clear();
+    return;
+  }
+  for (const key of responseCache.keys()) {
+    if (key.startsWith(prefix)) {
+      responseCache.delete(key);
+    }
+  }
+}
+
+export async function apiFetchCached<T>(path: string, ttlMs = 30_000): Promise<T> {
+  const now = Date.now();
+  const cached = responseCache.get(path);
+  if (cached && cached.expiresAt > now) {
+    return cached.data as T;
+  }
+
+  const inflight = inflightRequests.get(path);
+  if (inflight) {
+    return inflight as Promise<T>;
+  }
+
+  const promise = apiFetch<T>(path)
+    .then((data) => {
+      responseCache.set(path, { expiresAt: Date.now() + ttlMs, data });
+      return data;
+    })
+    .finally(() => {
+      inflightRequests.delete(path);
+    });
+
+  inflightRequests.set(path, promise);
+  return promise;
 }
 
 export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {

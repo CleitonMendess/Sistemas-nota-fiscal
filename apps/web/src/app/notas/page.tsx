@@ -16,13 +16,8 @@ import { formatCurrencyBr, formatDateBr } from '@opme/shared';
 import { AppShell } from '@/components/AppShell';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useAuth } from '@/contexts/AuthContext';
-import { apiFetch } from '@/lib/api';
-import {
-  exportNotasXlsx,
-  exportResumoFornecedoresXlsx,
-  openNotasReportPdf,
-  ReportNotaItem,
-} from '@/lib/reports';
+import { apiFetch, apiFetchCached } from '@/lib/api';
+import type { ReportNotaItem } from '@/lib/reports';
 
 interface NotaItem extends ReportNotaItem {
   vencida: boolean;
@@ -40,6 +35,8 @@ function NotasRelatorioContent() {
 
   const [paciente, setPaciente] = useState(searchParams.get('paciente') || '');
   const [busca, setBusca] = useState(searchParams.get('busca') || '');
+  const [debouncedPaciente, setDebouncedPaciente] = useState(paciente);
+  const [debouncedBusca, setDebouncedBusca] = useState(busca);
   const [status, setStatus] = useState(searchParams.get('status') || '');
   const [tipo, setTipo] = useState(searchParams.get('tipo') || '');
   const [mesReferencia, setMesReferencia] = useState(searchParams.get('mesReferencia') || '');
@@ -68,8 +65,16 @@ function NotasRelatorioContent() {
   const importedNfe = searchParams.get('imported');
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedPaciente(paciente);
+      setDebouncedBusca(busca);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [paciente, busca]);
+
+  useEffect(() => {
     if (user?.perfil === 'ADMIN') {
-      apiFetch<{ data: EmpresaOption[] }>('/empresas?tipo=FORNECEDOR&limit=100')
+      apiFetchCached<{ data: EmpresaOption[] }>('/empresas?tipo=FORNECEDOR&limit=100', 60_000)
         .then((res) => setFornecedores(res.data))
         .catch(() => {});
     }
@@ -82,8 +87,8 @@ function NotasRelatorioContent() {
       params.set('limit', String(overrideLimit ?? 25));
       params.set('sortBy', sortBy);
       params.set('order', order);
-      if (paciente.trim()) params.set('paciente', paciente.trim());
-      if (busca.trim()) params.set('busca', busca.trim());
+      if (debouncedPaciente.trim()) params.set('paciente', debouncedPaciente.trim());
+      if (debouncedBusca.trim()) params.set('busca', debouncedBusca.trim());
       if (status) params.set('status', status);
       if (tipo) params.set('tipo', tipo);
       if (mesReferencia) params.set('mesReferencia', mesReferencia);
@@ -100,8 +105,8 @@ function NotasRelatorioContent() {
       page,
       sortBy,
       order,
-      paciente,
-      busca,
+      debouncedPaciente,
+      debouncedBusca,
       status,
       tipo,
       mesReferencia,
@@ -169,7 +174,10 @@ function NotasRelatorioContent() {
   const handleExportXlsx = async () => {
     setExporting(true);
     try {
-      const rows = await fetchAllFiltered();
+      const [rows, { exportNotasXlsx }] = await Promise.all([
+        fetchAllFiltered(),
+        import('@/lib/reports'),
+      ]);
       exportNotasXlsx(rows, buildFiltersSummary());
     } finally {
       setExporting(false);
@@ -179,7 +187,10 @@ function NotasRelatorioContent() {
   const handleReportPdf = async () => {
     setExporting(true);
     try {
-      const rows = await fetchAllFiltered();
+      const [rows, { openNotasReportPdf }] = await Promise.all([
+        fetchAllFiltered(),
+        import('@/lib/reports'),
+      ]);
       openNotasReportPdf(rows, buildFiltersSummary());
     } finally {
       setExporting(false);
@@ -189,7 +200,10 @@ function NotasRelatorioContent() {
   const handleResumoFornecedoresXlsx = async () => {
     setExporting(true);
     try {
-      const rows = await fetchAllFiltered();
+      const [rows, { exportResumoFornecedoresXlsx }] = await Promise.all([
+        fetchAllFiltered(),
+        import('@/lib/reports'),
+      ]);
       exportResumoFornecedoresXlsx(rows);
     } finally {
       setExporting(false);
@@ -201,7 +215,10 @@ function NotasRelatorioContent() {
     try {
       const p = buildQueryParams(1, 100);
       p.set('status', 'APRAZADA');
-      const res = await apiFetch<{ data: NotaItem[] }>(`/notas?${p.toString()}`);
+      const [res, { exportNotasXlsx, openNotasReportPdf }] = await Promise.all([
+        apiFetch<{ data: NotaItem[] }>(`/notas?${p.toString()}`),
+        import('@/lib/reports'),
+      ]);
       if (format === 'xlsx') {
         exportNotasXlsx(res.data, 'Selecionadas para pagamento');
       } else {

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { LogoWordmark } from '@/components/LogoIcon';
 import { useAuth } from '@/contexts/AuthContext';
 import { ApiError } from '@/lib/api';
 
@@ -37,12 +38,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#111214] px-4 py-12">
       <div className="w-full max-w-md rounded-xl border border-[#25272B] bg-[#18191B] p-8">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-[#2A6F68] text-base font-semibold text-white">
-            ON
-          </div>
-          <h1 className="text-lg font-semibold tracking-tight text-[#F3F4F6]">
-            OPME NFE
-          </h1>
+          <LogoWordmark className="mx-auto mb-3 h-10 w-auto" />
           <p className="mt-1 text-xs text-[#9CA3AF]">
             Gestão de Notas Fiscais de Órteses, Próteses e Materiais Especiais
           </p>

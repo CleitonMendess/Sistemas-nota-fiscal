@@ -8,16 +8,19 @@ import {
   ArrowLeft,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   CreditCard,
   FileDown,
   FileWarning,
   History,
+  Package,
   Pencil,
   RefreshCw,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import { formatCnpj, formatCurrencyBr, formatDateBr, todaySaoPaulo } from '@opme/shared';
+import { AdminAvatar } from '@/components/AdminAvatar';
 import { AppShell } from '@/components/AppShell';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useAuth } from '@/contexts/AuthContext';
@@ -55,6 +58,7 @@ interface NotaDetail {
   dataPrevisaoPagamento: string | null;
   dataPagamento: string | null;
   observacoes: string | null;
+  itens?: NotaItem[];
   hasPdf: boolean;
   pdfOriginalName: string | null;
   conferidoPor: { id: string; nome: string } | null;
@@ -62,6 +66,16 @@ interface NotaDetail {
   conferidoObservacao: string | null;
   versao: number;
   criadoEm: string;
+}
+
+interface NotaItem {
+  codigo?: string;
+  descricao: string;
+  anvisa?: string;
+  unidade?: string;
+  quantidade: number;
+  valorUnitario?: string;
+  valorTotal?: string;
 }
 
 interface HistoryEntry {
@@ -96,6 +110,7 @@ export default function NotaDetailPage() {
   const [observacoes, setObservacoes] = useState<ObservacaoResumo[]>([]);
   const [obsTexto, setObsTexto] = useState('');
   const [sendingObs, setSendingObs] = useState(false);
+  const [itensExpanded, setItensExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
@@ -479,9 +494,17 @@ export default function NotaDetailPage() {
           {/* Selo de Conferência (somente equipe interna) */}
           {user?.perfil === 'ADMIN' && nota.conferidoPor && (
             <div className="flex items-start gap-3 rounded-xl border border-[#2A6F68]/40 bg-[#151D1C] p-3.5">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#5EA89E]" />
+              <AdminAvatar
+                userId={nota.conferidoPor.id}
+                nome={nota.conferidoPor.nome}
+                avatarId={
+                  nota.conferidoPor.id === user?.id ? user?.preferenciasUi?.avatarId : undefined
+                }
+                size="sm"
+              />
               <div>
-                <div className="text-xs font-semibold text-[#E6E7EA]">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#E6E7EA]">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#5EA89E]" />
                   Conferida por {nota.conferidoPor.nome}
                 </div>
                 <div className="mt-0.5 text-xs text-[#9CA1AA]">
@@ -638,6 +661,120 @@ export default function NotaDetailPage() {
                 </dl>
               </div>
 
+              {/* Card em cascata: Itens + Quantidades */}
+              {(() => {
+                const itens = nota.itens ?? [];
+                const totalQtd = itens.reduce((acc, it) => acc + (it.quantidade || 0), 0);
+                return (
+                  <div className="overflow-hidden rounded-xl border border-[#25272B] bg-[#18191B]">
+                    <button
+                      type="button"
+                      aria-expanded={itensExpanded}
+                      onClick={() => setItensExpanded((v) => !v)}
+                      className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-[#1E2024]"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#2A6F68]/20 text-[#5EA89E] ring-1 ring-[#2A6F68]/35">
+                          <Package className="h-3.5 w-3.5" />
+                        </span>
+                        <div>
+                          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#E6E7EA]">
+                            Itens &amp; Quantidades da Conta
+                          </h2>
+                          <p className="mt-0.5 text-xs text-[#7C818B]">
+                            {itens.length > 0
+                              ? `${itens.length} ${itens.length === 1 ? 'item' : 'itens'} · ${totalQtd} ${totalQtd === 1 ? 'unidade' : 'unidades'}`
+                              : 'Nenhum item detalhado identificado'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {itens.length > 0 && (
+                          <span className="rounded-full border border-[#2A6F68]/40 bg-[#1B2B29]/70 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-[#7CC4BA]">
+                            {totalQtd} un.
+                          </span>
+                        )}
+                        <ChevronDown
+                          className={`h-4 w-4 text-[#7C818B] transition-transform duration-200 ${
+                            itensExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {itensExpanded && (
+                      <div className="border-t border-[#25272B] bg-[#141517]">
+                        {itens.length === 0 ? (
+                          <div className="px-5 py-4 text-xs text-[#7C818B]">
+                            Não há itens estruturados para esta conta. Anexe o PDF da DANFE para extração automática.
+                          </div>
+                        ) : (
+                          <>
+                            <div className="divide-y divide-[#222428]">
+                              {itens.map((item, idx) => (
+                                <div
+                                  key={`${item.codigo || item.descricao}-${idx}`}
+                                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-medium text-[#E6E7EA]">
+                                      {item.descricao}
+                                    </div>
+                                    {(item.codigo || item.anvisa) && (
+                                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#7C818B]">
+                                        {item.codigo && (
+                                          <span className="rounded border border-[#2A2C32] bg-[#18191B] px-1.5 py-0.5 font-mono text-[#9CA1AA]">
+                                            Cód. {item.codigo}
+                                          </span>
+                                        )}
+                                        {item.anvisa && (
+                                          <span className="rounded border border-[#2A2C32] bg-[#18191B] px-1.5 py-0.5 font-mono text-[#9CA1AA]">
+                                            ANVISA {item.anvisa}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-4">
+                                    <span className="rounded-md border border-[#2A6F68]/40 bg-[#1B2B29]/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-[#7CC4BA]">
+                                      {item.quantidade} {item.unidade || 'UN'}
+                                    </span>
+                                    {(item.valorTotal || item.valorUnitario) && (
+                                      <div className="text-right tabular-nums">
+                                        {item.valorTotal && (
+                                          <div className="text-xs font-semibold text-[#E6E7EA]">
+                                            {formatCurrencyBr(item.valorTotal)}
+                                          </div>
+                                        )}
+                                        {item.valorUnitario && (
+                                          <div className="text-[11px] text-[#7C818B]">
+                                            {formatCurrencyBr(item.valorUnitario)} / un.
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex items-center justify-between border-t border-[#25272B] bg-[#161719] px-5 py-2.5 text-xs text-[#9CA1AA]">
+                              <span>
+                                Total: <strong className="text-[#E6E7EA]">{itens.length}</strong>{' '}
+                                {itens.length === 1 ? 'item' : 'itens'}
+                              </span>
+                              <span className="tabular-nums">
+                                Quantidade total:{' '}
+                                <strong className="text-[#7CC4BA]">{totalQtd}</strong>
+                              </span>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Observações / Comentários */}
               <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
                 <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
@@ -653,9 +790,21 @@ export default function NotaDetailPage() {
                         className="rounded-lg border border-[#25272B] bg-[#141517] px-3.5 py-3"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[#E6E7EA]">
-                            {obs.autor.nome}
-                            <span className="ml-2 text-[10px] font-medium uppercase tracking-wide text-[#6E737D]">
+                          <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#E6E7EA]">
+                            {obs.autor.perfil === 'ADMIN' && (
+                              <AdminAvatar
+                                userId={obs.autor.id}
+                                nome={obs.autor.nome}
+                                avatarId={
+                                  obs.autor.id === user?.id
+                                    ? user?.preferenciasUi?.avatarId
+                                    : undefined
+                                }
+                                size="xs"
+                              />
+                            )}
+                            <span>{obs.autor.nome}</span>
+                            <span className="text-[10px] font-medium uppercase tracking-wide text-[#6E737D]">
                               {obs.autor.perfil === 'ADMIN' ? 'Equipe OPME' : 'Fornecedor'}
                             </span>
                           </span>
@@ -710,11 +859,26 @@ export default function NotaDetailPage() {
                       <div className="font-medium text-[#E6E7EA]">
                         {ACAO_LABELS[h.acao] || h.acao}
                       </div>
-                      <div className="text-[#7C818B]">
-                        {h.usuario.nome} ·{' '}
-                        {new Date(h.criadoEm).toLocaleString('pt-BR', {
-                          timeZone: 'America/Sao_Paulo',
-                        })}
+                      <div className="flex items-center gap-1.5 text-[#7C818B]">
+                        {h.usuario.perfil === 'ADMIN' && (
+                          <AdminAvatar
+                            userId={h.usuario.id}
+                            nome={h.usuario.nome}
+                            avatarId={
+                              h.usuario.id === user?.id
+                                ? user?.preferenciasUi?.avatarId
+                                : undefined
+                            }
+                            isGestor={h.usuario.isGestor}
+                            size="xs"
+                          />
+                        )}
+                        <span>
+                          {h.usuario.nome} ·{' '}
+                          {new Date(h.criadoEm).toLocaleString('pt-BR', {
+                            timeZone: 'America/Sao_Paulo',
+                          })}
+                        </span>
                       </div>
                       {typeof h.detalhe?.de === 'string' && typeof h.detalhe?.para === 'string' && (
                         <div className="mt-1 text-[#9CA1AA]">

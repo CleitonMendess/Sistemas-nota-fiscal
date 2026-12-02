@@ -16,7 +16,9 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, apiFetchCached, invalidateApiCache } from '@/lib/api';
+import { AdminAvatar } from './AdminAvatar';
+import { LogoWordmark } from './LogoIcon';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -195,8 +197,8 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
     if (user?.perfil !== 'ADMIN') return;
     try {
       const [lista, naoLidasRes] = await Promise.all([
-        apiFetch<{ data: NotificacaoItem[] }>('/notificacoes'),
-        apiFetch<{ total: number }>('/notificacoes/nao-lidas'),
+        apiFetchCached<{ data: NotificacaoItem[] }>('/notificacoes', 15_000),
+        apiFetchCached<{ total: number }>('/notificacoes/nao-lidas', 15_000),
       ]);
       setNotificacoes(lista.data);
       setNaoLidas(naoLidasRes.total);
@@ -215,6 +217,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
   const marcarLida = async (notif: NotificacaoItem) => {
     try {
       await apiFetch(`/notificacoes/${notif.id}/lida`, { method: 'POST' });
+      invalidateApiCache('/notificacoes');
       setNaoLidas((n) => Math.max(0, n - (notif.lidaEm ? 0 : 1)));
       setNotificacoes((prev) =>
         prev.map((n) => (n.id === notif.id ? { ...n, lidaEm: new Date().toISOString() } : n)),
@@ -251,15 +254,10 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
   return (
     <div className="flex min-h-screen bg-[#111214] text-[#E6E7EA]">
       <aside className="hidden w-56 shrink-0 flex-col border-r border-[#25272B] bg-[#161719] lg:flex print:hidden">
-        <div className="flex items-center justify-between gap-2.5 border-b border-[#25272B] px-4 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2A6F68] text-xs font-semibold text-white">
-              ON
-            </div>
-            <div className="text-[13px] font-semibold tracking-tight text-[#F1F2F4]">
-              OPME NFE
-            </div>
-          </div>
+        <div className="flex items-center justify-between gap-2.5 border-b border-[#25272B] px-3.5 py-3">
+          <Link href={user.perfil === 'ADMIN' ? '/dashboard' : '/notas'} className="flex items-center">
+            <LogoWordmark className="h-7 w-auto" />
+          </Link>
           {user.perfil === 'ADMIN' && (
             <NotificationBell
               notificacoes={notificacoes}
@@ -303,20 +301,33 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
                 : 'hover:bg-[#1E2024]'
             }`}
           >
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="truncate text-sm font-semibold text-[#F1F2F4]">
-                {user.nome}
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                {user.perfil === 'ADMIN' && (
+                  <AdminAvatar
+                    userId={user.id}
+                    nome={user.nome}
+                    avatarId={user.preferenciasUi?.avatarId}
+                    isGestor={user.isGestor}
+                    size="md"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-[#F1F2F4]">
+                    {user.nome}
+                  </div>
+                  <div className="mt-0.5 truncate text-xs text-[#9CA1AA]">
+                    {user.perfil === 'ADMIN'
+                      ? user.isGestor
+                        ? 'Coordenação OPME'
+                        : 'Equipe OPME'
+                      : user.empresaNome || 'Fornecedor'}
+                  </div>
+                </div>
+              </div>
               <Settings className="h-3.5 w-3.5 shrink-0 text-[#7C818B]" />
             </div>
-            <div className="mt-0.5 truncate text-xs text-[#9CA1AA]">
-              {user.perfil === 'ADMIN'
-                ? user.isGestor
-                  ? 'Coordenação OPME'
-                  : 'Equipe OPME'
-                : user.empresaNome || 'Fornecedor'}
-            </div>
-            <div className="mt-1 text-[11px] font-medium text-[#5EA89E]">
+            <div className="mt-1.5 text-[11px] font-medium text-[#5EA89E]">
               {user.perfil === 'ADMIN'
                 ? 'Perfil, Configurações & Usuários'
                 : 'Perfil & Configurações'}
@@ -335,9 +346,9 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
 
       <div className="flex flex-1 flex-col">
         <header className="flex h-14 items-center justify-between border-b border-[#25272B] bg-[#161719] px-4 lg:hidden print:hidden">
-          <span className="text-sm font-bold text-[#5EA89E]">
-            OPME NFE
-          </span>
+          <Link href={user.perfil === 'ADMIN' ? '/dashboard' : '/notas'} className="flex items-center">
+            <LogoWordmark className="h-7 w-auto" />
+          </Link>
           <div className="flex items-center gap-3">
             {user.perfil === 'ADMIN' && (
               <NotificationBell

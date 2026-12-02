@@ -478,7 +478,9 @@ export class NotasService {
     }) => {
       const vencIso = toIsoDate(n.vencimento)!;
       const emAberto = OPEN_STATUSES.includes(n.statusPagamento);
-      const pacientePlain = n.paciente ? this.crypto.decrypt(n.paciente) : null;
+      const pacienteRaw = n.paciente ? this.crypto.decrypt(n.paciente) : null;
+      const pacientePlain = this.pdfParser.cleanPatientName(pacienteRaw) ?? pacienteRaw;
+      const convenioClean = this.pdfParser.cleanConvenio(n.convenio) ?? n.convenio;
       const isFornecedor = actor.perfil === Perfil.FORNECEDOR;
       // Aprazamento (selecionada p/ pagamento) e conferência interna são visíveis apenas para a equipe OPME (ADMIN)
       const visibleStatus =
@@ -493,7 +495,7 @@ export class NotasService {
         fornecedor: n.fornecedor,
         hospitalLocal: n.hospitalLocal,
         paciente: pacientePlain,
-        convenio: n.convenio,
+        convenio: convenioClean,
         numeroGuia: n.numeroGuia,
         cirurgiao: n.cirurgiao,
         dataCirurgia: toIsoDate(n.dataCirurgia),
@@ -513,17 +515,38 @@ export class NotasService {
       };
     };
 
-    const include = {
+    const listSelect = {
+      id: true,
+      serieNfe: true,
+      numeroNfe: true,
+      tipoNota: true,
       fornecedor: { select: { id: true, razaoSocial: true, cnpj: true } },
+      hospitalLocal: true,
+      paciente: true,
+      convenio: true,
+      numeroGuia: true,
+      cirurgiao: true,
+      dataCirurgia: true,
+      dataEmissao: true,
+      valorTotal: true,
+      vencimento: true,
+      mesReferencia: true,
+      statusPagamento: true,
+      dataPrevisaoPagamento: true,
+      dataPagamento: true,
+      pdfStorageKey: true,
       conferidoPor: { select: { id: true, nome: true } },
-    };
+      conferidoEm: true,
+      versao: true,
+      criadoEm: true,
+    } satisfies Prisma.NotaFiscalSelect;
 
     // Quando há filtro por nome do paciente (criptografado em repouso), descriptografa no escopo já filtrado pelo banco
     if (pacienteFilter) {
       const allRows = await this.prisma.notaFiscal.findMany({
         where: { ...where, paciente: { not: null } },
         orderBy,
-        include,
+        select: listSelect,
       });
       const mapped = allRows
         .map(mapRow)
@@ -548,7 +571,7 @@ export class NotasService {
         orderBy,
         skip,
         take: query.limit,
-        include,
+        select: listSelect,
       }),
       this.prisma.notaFiscal.count({ where }),
     ]);
@@ -577,27 +600,32 @@ export class NotasService {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
-    const paciente = nota.paciente ? this.crypto.decrypt(nota.paciente) : null;
+    const pacienteRaw = nota.paciente ? this.crypto.decrypt(nota.paciente) : null;
+    const paciente = this.pdfParser.cleanPatientName(pacienteRaw) ?? pacienteRaw;
+    const convenio = this.pdfParser.cleanConvenio(nota.convenio) ?? nota.convenio;
     const atendimentoCodigo = nota.atendimentoCodigo
       ? this.crypto.decrypt(nota.atendimentoCodigo)
       : null;
 
-    if (paciente || atendimentoCodigo) {
-      await this.audit.log({
-        usuarioId: actor.id,
-        empresaId: nota.fornecedorId,
-        acao: 'NOTA_SENSIVEL_ACESSADA',
-        entidade: 'NotaFiscal',
-        entidadeId: nota.id,
-        detalhe: {
-          camposSensiveisAcessados: [
-            ...(paciente ? ['paciente'] : []),
-            ...(atendimentoCodigo ? ['atendimentoCodigo'] : []),
-          ],
-        },
-        ip,
-      });
-    }
+    const [, pdfItems] = await Promise.all([
+      paciente || atendimentoCodigo
+        ? this.audit.log({
+            usuarioId: actor.id,
+            empresaId: nota.fornecedorId,
+            acao: 'NOTA_SENSIVEL_ACESSADA',
+            entidade: 'NotaFiscal',
+            entidadeId: nota.id,
+            detalhe: {
+              camposSensiveisAcessados: [
+                ...(paciente ? ['paciente'] : []),
+                ...(atendimentoCodigo ? ['atendimentoCodigo'] : []),
+              ],
+            },
+            ip,
+          })
+        : Promise.resolve(),
+      this.pdfParser.extractItemsFromStorageKey(nota.pdfStorageKey),
+    ]);
 
     const hoje = todaySaoPaulo();
     const vencIso = toIsoDate(nota.vencimento)!;
@@ -608,6 +636,11 @@ export class NotasService {
         ? StatusPagamento.APROVADA
         : nota.statusPagamento;
 
+    const itens =
+      pdfItems.length > 0
+        ? pdfItems
+        : this.pdfParser.parseItemsFromObservacoes(nota.observacoes);
+
     return {
       id: nota.id,
       fornecedorId: nota.fornecedorId,
@@ -615,7 +648,7 @@ export class NotasService {
       hospitalLocal: nota.hospitalLocal,
       paciente,
       atendimentoCodigo,
-      convenio: nota.convenio,
+      convenio,
       numeroGuia: nota.numeroGuia,
       dataCirurgia: toIsoDate(nota.dataCirurgia),
       cirurgiao: nota.cirurgiao,
@@ -634,6 +667,7 @@ export class NotasService {
       dataPrevisaoPagamento: isFornecedor ? null : toIsoDate(nota.dataPrevisaoPagamento),
       dataPagamento: toIsoDate(nota.dataPagamento),
       observacoes: nota.observacoes,
+      itens,
       hasPdf: Boolean(nota.pdfStorageKey),
       pdfOriginalName: nota.pdfOriginalName,
       conferidoPor: isFornecedor ? null : nota.conferidoPor,

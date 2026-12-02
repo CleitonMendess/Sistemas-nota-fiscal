@@ -23,7 +23,7 @@ import { currentMonthSaoPaulo, formatCurrencyBr, formatDateBr } from '@opme/shar
 import { AppShell } from '@/components/AppShell';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useAuth } from '@/contexts/AuthContext';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, apiFetchCached } from '@/lib/api';
 
 interface DashboardResumo {
   mesReferencia: string;
@@ -103,6 +103,7 @@ export default function HomeDashboardPage() {
   const { user, savePreferences } = useAuth();
 
   const [busca, setBusca] = useState('');
+  const [debouncedBusca, setDebouncedBusca] = useState('');
   const [fornecedorId, setFornecedorId] = useState('');
   const [status, setStatus] = useState('');
   const [dataEmissaoInicio, setDataEmissaoInicio] = useState('');
@@ -146,8 +147,13 @@ export default function HomeDashboardPage() {
   }, [user?.preferenciasUi]);
 
   useEffect(() => {
+    const timer = setTimeout(() => setDebouncedBusca(busca), 250);
+    return () => clearTimeout(timer);
+  }, [busca]);
+
+  useEffect(() => {
     if (user?.perfil === 'ADMIN') {
-      apiFetch<{ data: EmpresaOption[] }>('/empresas?tipo=FORNECEDOR&limit=100')
+      apiFetchCached<{ data: EmpresaOption[] }>('/empresas?tipo=FORNECEDOR&limit=100', 60_000)
         .then((res) => setFornecedores(res.data))
         .catch(() => {});
     }
@@ -166,7 +172,7 @@ export default function HomeDashboardPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     const sharedParams = new URLSearchParams();
-    if (busca.trim()) sharedParams.set('busca', busca.trim());
+    if (debouncedBusca.trim()) sharedParams.set('busca', debouncedBusca.trim());
     if (fornecedorId) sharedParams.set('fornecedorId', fornecedorId);
     if (status) sharedParams.set('status', status);
     if (dataEmissaoInicio) sharedParams.set('dataEmissaoInicio', dataEmissaoInicio);
@@ -195,7 +201,7 @@ export default function HomeDashboardPage() {
       setLoading(false);
     }
   }, [
-    busca,
+    debouncedBusca,
     fornecedorId,
     status,
     dataEmissaoInicio,

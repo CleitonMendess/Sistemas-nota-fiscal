@@ -10,6 +10,16 @@ const pdfParse = require('pdf-parse/lib/pdf-parse.js') as (
 ) => Promise<{ text: string }>;
 import { AppException } from '../common/errors/app.exception';
 
+export interface ParsedDanfeItem {
+  codigo?: string;
+  descricao: string;
+  anvisa?: string;
+  unidade?: string;
+  quantidade: number;
+  valorUnitario?: string;
+  valorTotal?: string;
+}
+
 export interface ParsedDanfeFields {
   cnpjEmitente?: string;
   emitenteNome?: string;
@@ -44,6 +54,7 @@ const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
 @Injectable()
 export class DanfePdfParserService {
   private readonly uploadsDir = path.resolve(process.cwd(), 'uploads', 'notas');
+  private readonly itemsCache = new Map<string, ParsedDanfeItem[]>();
 
   private parseBrDate(raw: string): string | undefined {
     const m = raw.match(/(\d{2})\/(\d{2})\/(\d{4})/);
@@ -75,7 +86,7 @@ export class DanfePdfParserService {
    * - corta em marcadores de dados bancários (BB, Ag., C/C, conta de banco)
    * - remove separadores soltos no fim
    */
-  private cleanPatientName(raw: string | undefined): string | undefined {
+  cleanPatientName(raw: string | undefined | null): string | undefined {
     if (!raw) return undefined;
     let v = raw.replace(/\s+/g, ' ').trim();
     // Remove prefixo de código/atendimento: "960016951210027-" ou "960016951210027 "
@@ -89,6 +100,15 @@ export class DanfePdfParserService {
     // Remove separadores soltos no fim
     v = v.replace(/[-–—|;:,]+$/, '').trim();
     return v.length >= 2 ? v.slice(0, 150) : undefined;
+  }
+
+  cleanConvenio(raw: string | undefined | null): string | undefined {
+    if (!raw) return undefined;
+    let v = raw.replace(/\s+/g, ' ').trim();
+    const stopIdx = v.search(/\b(?:HOSPITAL|M[ÉE]DICO|CIRURGI[ÃA]O|GUIA|PACIENTE|ATENDIMENTO)\s*[:\-]/i);
+    if (stopIdx > 0) v = v.slice(0, stopIdx);
+    v = v.replace(/[-–—|;:,]+$/, '').trim();
+    return v.length >= 2 ? v.slice(0, 100) : undefined;
   }
 
   parseText(rawText: string): ParsedDanfeFields {
@@ -187,7 +207,7 @@ export class DanfePdfParserService {
     if (atendMatch) result.atendimentoCodigo = atendMatch[1].trim();
 
     const convMatch = text.match(/(?:CONV[ÊE]NIO|OPERADORA|PLANO)\s*[:\-]\s*([^\n;|]+)/i);
-    if (convMatch) result.convenio = this.cleanField(convMatch[1], 100);
+    if (convMatch) result.convenio = this.cleanConvenio(convMatch[1]);
 
     const guiaMatch = text.match(
       /(?:GUIA|AUTORIZA[ÇC][ÃA]O|SENHA)\s*[:#\-]\s*([A-Z0-9./-]{2,50})/i,
@@ -306,5 +326,141 @@ export class DanfePdfParserService {
   getPdfAbsolutePath(storageKey: string): string {
     const safeKey = path.basename(storageKey);
     return path.join(this.uploadsDir, safeKey);
+  }
+
+  private parseBrQty(raw: string): number {
+    const normalized = raw.replace(/\./g, '').replace(',', '.');
+    const num = Number(normalized);
+    if (!Number.isFinite(num) || num <= 0) return 1;
+    return Number.isInteger(num) ? num : Number(num.toFixed(2));
+  }
+
+  extractItemsFromText(text: string): ParsedDanfeItem[] {
+    const lines = text.split(/\r?\n/).map((l) => l.trim());
+    const items: ParsedDanfeItem[] = [];
+    const fiscalRe =
+      /^(\d{8})(\d{3,4})(\d{4})([A-Z]{2,4})(\d[\d.]*,\d{2,4})(\d[\d.]*,\d{2,4})(\d[\d.]*,\d{2})/;
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const m = lines[i].match(fiscalRe);
+      if (!m) continue;
+
+      const unidade = m[4];
+      const quantidade = this.parseBrQty(m[5]);
+      const valorUnitario = this.parseBrMoney(m[6]);
+      const valorTotal = this.parseBrMoney(m[7]);
+
+      // Olha até 4 linhas acima para capturar descrição, código e Registro Anvisa
+      const contextLines: string[] = [];
+      for (let j = i - 1; j >= Math.max(0, i - 4); j -= 1) {
+        const prev = lines[j];
+        if (!prev) break;
+        if (fiscalRe.test(prev)) break;
+        if (/^(?:FOLHA|RECEBEMOS|DADOS|Pedido:|ENTREGA:|;REDUCAO|RCTE\/GO)/i.test(prev)) break;
+        contextLines.unshift(prev);
+      }
+
+      const joined = contextLines.join(' ').replace(/\s+/g, ' ').trim();
+      const anvisaMatch = joined.match(/Cod\.?\s*Anvisa\s+(\d{8,15})/i);
+      const anvisa = anvisaMatch ? anvisaMatch[1] : undefined;
+
+      // Remove sufixos de Marca / Cod Anvisa / Cod Original para isolar a descrição do item
+      const descRaw = joined
+        .replace(/Marca\s*:.*$/i, '')
+        .replace(/Cod\.?\s*Anvisa.*$/i, '')
+        .trim();
+
+      let codigo: string | undefined;
+      let descricao = descRaw || contextLines[0] || 'Item OPME';
+      const codeMatch = descricao.match(/^([A-Z0-9-]{4,24})\s+(.+)$/);
+      if (codeMatch && /\d/.test(codeMatch[1])) {
+        const gluedMatch = codeMatch[1].match(/^(\d{5,12})([A-ZÀ-Ú]{3,})$/);
+        if (gluedMatch) {
+          codigo = gluedMatch[1];
+          descricao = `${gluedMatch[2]} ${codeMatch[2]}`.trim();
+        } else {
+          codigo = codeMatch[1];
+          descricao = codeMatch[2].trim();
+        }
+      }
+
+      items.push({
+        ...(codigo ? { codigo } : {}),
+        descricao: descricao.slice(0, 180),
+        ...(anvisa ? { anvisa } : {}),
+        unidade,
+        quantidade,
+        ...(valorUnitario ? { valorUnitario } : {}),
+        ...(valorTotal ? { valorTotal } : {}),
+      });
+    }
+
+    return items;
+  }
+
+  parseItemsFromObservacoes(observacoes?: string | null): ParsedDanfeItem[] {
+    if (!observacoes) return [];
+    const text = observacoes.trim();
+    if (!text) return [];
+
+    // Ignora notas que são apenas comentários administrativos sem descrição de material
+    if (/^(?:programada para|aguardando recurso|conferido)/i.test(text)) {
+      return [];
+    }
+
+    const itensSegmentMatch = text.match(/Itens\s*:\s*([^|]+)/i);
+    const source = itensSegmentMatch ? itensSegmentMatch[1] : text;
+
+    const parts = source
+      .split(/\s*[+;]\s*/)
+      .map((p) => p.trim())
+      .filter((p) => p.length >= 3 && !/^(?:Pedido|Pgto)\b/i.test(p));
+
+    return parts.map((part) => {
+      let clean = part;
+      const anvisaMatch = clean.match(/\(Anvisa\s+(\d{8,15})\)/i);
+      const anvisa = anvisaMatch ? anvisaMatch[1] : undefined;
+      clean = clean.replace(/\(Anvisa\s+\d{8,15}\)/gi, '').trim();
+
+      let quantidade = 1;
+      const qtyMatch = clean.match(/^(\d+(?:[.,]\d+)?)\s*(?:x|un|pç|pc|cx|kit)?\s+(.+)$/i);
+      if (qtyMatch) {
+        const parsed = Number(qtyMatch[1].replace(',', '.'));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          quantidade = parsed;
+          clean = qtyMatch[2].trim();
+        }
+      }
+
+      const descricao = clean.charAt(0).toUpperCase() + clean.slice(1);
+      return {
+        descricao: descricao.slice(0, 180),
+        ...(anvisa ? { anvisa } : {}),
+        unidade: 'UN',
+        quantidade,
+      };
+    });
+  }
+
+  async extractItemsFromStorageKey(storageKey?: string | null): Promise<ParsedDanfeItem[]> {
+    if (!storageKey) return [];
+    const safeKey = path.basename(storageKey);
+    const cached = this.itemsCache.get(safeKey);
+    if (cached) return cached;
+
+    try {
+      const absPath = this.getPdfAbsolutePath(safeKey);
+      const buf = await fs.readFile(absPath);
+      const pdfData = await pdfParse(buf);
+      const items = this.extractItemsFromText(pdfData.text || '');
+      if (this.itemsCache.size >= 200) {
+        const oldestKey = this.itemsCache.keys().next().value;
+        if (oldestKey) this.itemsCache.delete(oldestKey);
+      }
+      this.itemsCache.set(safeKey, items);
+      return items;
+    } catch {
+      return [];
+    }
   }
 }

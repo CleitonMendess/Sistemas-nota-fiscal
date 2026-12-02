@@ -13,6 +13,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { ADMIN_AVATARS, AdminAvatar, getAdminAvatarSrc } from '@/components/AdminAvatar';
 import { AppShell } from '@/components/AppShell';
 import { useAuth } from '@/contexts/AuthContext';
 import { ApiError, apiFetch } from '@/lib/api';
@@ -75,9 +76,11 @@ function PerfilContent() {
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
-  const [perfil, setPerfil] = useState<'ADMIN' | 'FORNECEDOR'>('FORNECEDOR');
+  const [perfil, setPerfil] = useState<'' | 'ADMIN' | 'FORNECEDOR'>('');
   const [isGestor, setIsGestor] = useState(false);
   const [empresaId, setEmpresaId] = useState('');
+  const [empresaBusca, setEmpresaBusca] = useState('');
+  const [showEmpresaSugestoes, setShowEmpresaSugestoes] = useState(false);
   const [userError, setUserError] = useState<string | null>(null);
   const [busyUser, setBusyUser] = useState(false);
 
@@ -173,6 +176,14 @@ function PerfilContent() {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setUserError(null);
+    if (!perfil) {
+      setUserError('Selecione o tipo de conta.');
+      return;
+    }
+    if (perfil === 'FORNECEDOR' && !empresaId) {
+      setUserError('Selecione uma empresa fornecedora da lista.');
+      return;
+    }
     setBusyUser(true);
     try {
       await apiFetch('/usuarios', {
@@ -188,8 +199,11 @@ function PerfilContent() {
       setNome('');
       setEmail('');
       setSenha('');
+      setPerfil('');
       setIsGestor(false);
       setEmpresaId('');
+      setEmpresaBusca('');
+      setShowEmpresaSugestoes(false);
       setShowCreate(false);
       await loadUsers();
     } catch (err) {
@@ -279,7 +293,23 @@ function PerfilContent() {
       {/* Aba 1: Meu Perfil */}
       {tab === 'perfil' && user && (
         <div className="max-w-2xl rounded-xl border border-[#25272B] bg-[#18191B] p-6">
-          <h2 className="mb-4 text-sm font-semibold text-[#F3F4F6]">Dados da Conta</h2>
+          <div className="mb-4 flex items-center gap-3.5">
+            {user.perfil === 'ADMIN' && (
+              <AdminAvatar
+                userId={user.id}
+                nome={user.nome}
+                avatarId={user.preferenciasUi?.avatarId}
+                isGestor={user.isGestor}
+                size="lg"
+              />
+            )}
+            <div>
+              <h2 className="text-sm font-semibold text-[#F3F4F6]">Dados da Conta</h2>
+              {user.perfil === 'ADMIN' && (
+                <p className="mt-0.5 text-xs text-[#7C818B]">{user.nome}</p>
+              )}
+            </div>
+          </div>
           <dl className="grid gap-4 sm:grid-cols-2">
             <div>
               <dt className="text-xs text-[#7C818B]">Nome</dt>
@@ -310,6 +340,58 @@ function PerfilContent() {
               </dd>
             </div>
           </dl>
+
+          {user.perfil === 'ADMIN' && (
+            <div className="mt-6 border-t border-[#25272B] pt-5">
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9CA1AA]">
+                    Escolha seu Avatar
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#7C818B]">
+                    7 opções masculinas e 3 femininas integradas ao tema do sistema
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-5 gap-2.5 sm:grid-cols-5">
+                {ADMIN_AVATARS.map((opt) => {
+                  const currentSrc = getAdminAvatarSrc(
+                    user.id || user.nome,
+                    user.preferenciasUi?.avatarId,
+                  );
+                  const selected = currentSrc.endsWith(`/${opt.id}.svg`);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        savePreferences({
+                          ...(user.preferenciasUi || {}),
+                          avatarId: opt.id,
+                        })
+                      }
+                      title={`${opt.grupo}: ${opt.label}`}
+                      className={`group flex flex-col items-center gap-1.5 rounded-lg border p-2 transition ${
+                        selected
+                          ? 'border-[#5EA89E] bg-[#1B2B29]/60'
+                          : 'border-[#25272B] bg-[#141517] hover:border-[#3A3E46] hover:bg-[#1E2024]'
+                      }`}
+                    >
+                      <AdminAvatar
+                        avatarId={opt.id}
+                        nome={opt.label}
+                        isGestor={selected && user.isGestor}
+                        size="md"
+                      />
+                      <span className="w-full truncate text-center text-[10px] font-medium text-[#9CA1AA] group-hover:text-[#E6E7EA]">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -494,7 +576,20 @@ function PerfilContent() {
                 ) : (
                   usuarios.map((u) => (
                     <tr key={u.id} className="hover:bg-[#1E2024]">
-                      <td className="px-5 py-3 font-medium text-[#E6E7EA]">{u.nome}</td>
+                      <td className="px-5 py-3 font-medium text-[#E6E7EA]">
+                        <div className="flex items-center gap-2.5">
+                          {u.perfil === 'ADMIN' && (
+                            <AdminAvatar
+                              userId={u.id}
+                              nome={u.nome}
+                              avatarId={u.id === user.id ? user.preferenciasUi?.avatarId : undefined}
+                              isGestor={u.isGestor}
+                              size="sm"
+                            />
+                          )}
+                          <span>{u.nome}</span>
+                        </div>
+                      </td>
                       <td className="px-5 py-3 text-xs text-[#9CA1AA]">{u.email}</td>
                       <td className="px-5 py-3">
                         <span
@@ -592,13 +687,26 @@ function PerfilContent() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">Segmento *</label>
+                <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">Tipo de Conta *</label>
                 <select
+                  required
                   value={perfil}
-                  onChange={(e) => setPerfil(e.target.value as 'ADMIN' | 'FORNECEDOR')}
+                  onChange={(e) => {
+                    const next = e.target.value as '' | 'ADMIN' | 'FORNECEDOR';
+                    setPerfil(next);
+                    if (next !== 'FORNECEDOR') {
+                      setEmpresaId('');
+                      setEmpresaBusca('');
+                      setShowEmpresaSugestoes(false);
+                    }
+                    if (next !== 'ADMIN') {
+                      setIsGestor(false);
+                    }
+                  }}
                   className={inputCls}
                 >
-                  <option value="FORNECEDOR">Fornecedor OPME</option>
+                  <option value="">Selecione o tipo de conta...</option>
+                  <option value="FORNECEDOR">Criar conta de Fornecedor OPME</option>
                   <option value="ADMIN">Equipe Setor OPME</option>
                 </select>
               </div>
@@ -616,26 +724,77 @@ function PerfilContent() {
                   </span>
                 </label>
               )}
-              {perfil === 'FORNECEDOR' && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
-                    Empresa Fornecedora *
-                  </label>
-                  <select
-                    required
-                    value={empresaId}
-                    onChange={(e) => setEmpresaId(e.target.value)}
-                    className={inputCls}
-                  >
-                    <option value="">Selecione...</option>
-                    {fornecedores.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.razaoSocial}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              {perfil === 'FORNECEDOR' && (() => {
+                const normalize = (s: string) =>
+                  s
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .toLowerCase()
+                    .trim();
+                const term = normalize(empresaBusca);
+                const matches = fornecedores
+                  .filter((f) => !term || normalize(f.razaoSocial).includes(term))
+                  .sort((a, b) => {
+                    if (!term) return a.razaoSocial.localeCompare(b.razaoSocial);
+                    const aStarts = normalize(a.razaoSocial).startsWith(term) ? 0 : 1;
+                    const bStarts = normalize(b.razaoSocial).startsWith(term) ? 0 : 1;
+                    if (aStarts !== bStarts) return aStarts - bStarts;
+                    return a.razaoSocial.localeCompare(b.razaoSocial);
+                  })
+                  .slice(0, 8);
+
+                return (
+                  <div className="relative">
+                    <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
+                      Empresa Fornecedora *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={empresaBusca}
+                      placeholder="Digite o nome da empresa para buscar..."
+                      onFocus={() => setShowEmpresaSugestoes(true)}
+                      onBlur={() => setTimeout(() => setShowEmpresaSugestoes(false), 150)}
+                      onChange={(e) => {
+                        setEmpresaBusca(e.target.value);
+                        setEmpresaId('');
+                        setShowEmpresaSugestoes(true);
+                      }}
+                      className={inputCls}
+                      autoComplete="off"
+                    />
+                    {showEmpresaSugestoes && (
+                      <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-lg border border-[#2E3137] bg-[#131416] py-1 shadow-xl">
+                        {matches.length === 0 ? (
+                          <div className="px-3 py-2 text-xs text-[#7C818B]">
+                            Nenhuma empresa encontrada.
+                          </div>
+                        ) : (
+                          matches.map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onMouseDown={(ev) => {
+                                ev.preventDefault();
+                                setEmpresaId(f.id);
+                                setEmpresaBusca(f.razaoSocial);
+                                setShowEmpresaSugestoes(false);
+                              }}
+                              className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition hover:bg-[#1E2024] ${
+                                empresaId === f.id
+                                  ? 'bg-[#1B2B29]/60 font-semibold text-[#7CC4BA]'
+                                  : 'text-[#E6E7EA]'
+                              }`}
+                            >
+                              <span className="truncate">{f.razaoSocial}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               {userError && (
                 <div className="rounded-lg border border-rose-900/50 bg-rose-950/40 p-2.5 text-xs text-rose-300">
                   {userError}

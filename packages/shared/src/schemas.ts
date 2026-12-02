@@ -398,6 +398,7 @@ export const updatePreferenciasUiSchema = z
       .enum(['dataEmissao', 'dataCirurgia', 'vencimento', 'valorTotal'])
       .optional(),
     homeDefaultOrder: z.enum(['asc', 'desc']).optional(),
+    avatarId: z.enum(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'w1', 'w2', 'w3']).optional(),
   })
   .strict();
 export type UpdatePreferenciasUiInput = z.infer<typeof updatePreferenciasUiSchema>;
