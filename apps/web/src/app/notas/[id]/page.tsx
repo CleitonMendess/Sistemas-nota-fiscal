@@ -43,6 +43,9 @@ interface NotaDetail {
   chaveAcesso: string | null;
   dataEmissao: string;
   valorTotal: string;
+  analisadaComGlosa: boolean;
+  valorGlosa: string | null;
+  valorFinal: string;
   vencimento: string;
   vencida: boolean;
   mesReferencia: string;
@@ -116,9 +119,11 @@ export default function NotaDetailPage() {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
   const [modalAction, setModalAction] = useState<
-    'REJEITAR' | 'APRAZAR' | 'GLOSA' | 'PAGAR' | 'CONFERIR' | 'EDITAR' | null
+    'REJEITAR' | 'APRAZAR' | 'GLOSA' | 'GLOSA_MATERIAL' | 'PAGAR' | 'CONFERIR' | 'EDITAR' | null
   >(null);
   const [motivo, setMotivo] = useState('');
+  const [glosaFlag, setGlosaFlag] = useState(false);
+  const [glosaValor, setGlosaValor] = useState('');
   const [dataPagamento, setDataPagamento] = useState(todaySaoPaulo());
   const [dataPrevisao, setDataPrevisao] = useState(todaySaoPaulo());
   const [obsConferencia, setObsConferencia] = useState('');
@@ -304,6 +309,35 @@ export default function NotaDetailPage() {
     }
   };
 
+  const handleSaveGlosa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nota) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiFetch(`/notas/${nota.id}/glosa`, {
+        method: 'PATCH',
+        ifMatch: nota.versao,
+        body: glosaFlag
+          ? { analisadaComGlosa: true, valorGlosa: glosaValor.replace(',', '.') }
+          : { analisadaComGlosa: false },
+      });
+      setModalAction(null);
+      setFeedback({
+        type: 'ok',
+        msg: glosaFlag ? 'Glosa do material registrada.' : 'Glosa do material removida.',
+      });
+      await load();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        msg: err instanceof ApiError ? err.message : 'Erro ao registrar a glosa do material.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const canGestorConferir =
     user?.perfil === 'ADMIN' &&
     user.isGestor &&
@@ -429,7 +463,7 @@ export default function NotaDetailPage() {
                         : 'Selecionar p/ Pgto'}
                     </button>
 
-                    {nota.statusPagamento !== 'EM_ANALISE_GLOSA' && (
+                    {user?.perfil === 'ADMIN' && nota.statusPagamento !== 'EM_ANALISE_GLOSA' && (
                       <button
                         disabled={busy}
                         onClick={() => setModalAction('GLOSA')}
@@ -458,6 +492,19 @@ export default function NotaDetailPage() {
                     >
                       <XCircle className="h-3.5 w-3.5" />
                       Rejeitar
+                    </button>
+
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        setGlosaFlag(nota.analisadaComGlosa);
+                        setGlosaValor(nota.valorGlosa || '');
+                        setModalAction('GLOSA_MATERIAL');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-900/60 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-950/70 disabled:opacity-60"
+                    >
+                      <FileWarning className="h-3.5 w-3.5" />
+                      {nota.analisadaComGlosa ? 'Editar glosa' : 'Glosa do material'}
                     </button>
                   </>
                 )}
@@ -548,6 +595,41 @@ export default function NotaDetailPage() {
             </div>
           )}
 
+          {user?.perfil === 'ADMIN' && nota.analisadaComGlosa && nota.valorGlosa && (
+            <div className="flex items-start gap-3 rounded-xl border border-amber-900/50 bg-amber-950/25 p-4">
+              <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <div className="w-full">
+                <div className="text-xs font-semibold text-amber-200">Análise com glosa</div>
+                <div className="mt-2 grid gap-3 text-xs sm:grid-cols-3">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
+                      Valor da Nota
+                    </div>
+                    <div className="mt-0.5 font-semibold tabular-nums text-amber-100">
+                      {formatCurrencyBr(nota.valorTotal)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
+                      Valor da Glosa
+                    </div>
+                    <div className="mt-0.5 font-semibold tabular-nums text-amber-300">
+                      {formatCurrencyBr(nota.valorGlosa)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
+                      Valor Final a Pagar
+                    </div>
+                    <div className="mt-0.5 font-semibold tabular-nums text-emerald-300">
+                      {formatCurrencyBr(nota.valorFinal)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {nota.statusPagamento === 'REJEITADA' && nota.motivoRejeicao && (
             <div className="flex items-start gap-3 rounded-xl border border-rose-900/50 bg-rose-950/35 p-4">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
@@ -614,6 +696,22 @@ export default function NotaDetailPage() {
                       {formatCurrencyBr(nota.valorTotal)}
                     </dd>
                   </div>
+                  {user?.perfil === 'ADMIN' && (
+                    <>
+                      <div>
+                        <dt className="text-xs text-[#7C818B]">Valor da Glosa</dt>
+                        <dd className="mt-0.5 text-lg font-semibold text-amber-300 tabular-nums">
+                          {nota.valorGlosa ? formatCurrencyBr(nota.valorGlosa) : '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-[#7C818B]">Valor Final a Pagar</dt>
+                        <dd className="mt-0.5 text-lg font-semibold text-emerald-300 tabular-nums">
+                          {formatCurrencyBr(nota.valorFinal)}
+                        </dd>
+                      </div>
+                    </>
+                  )}
                   <div>
                     <dt className="text-xs text-[#7C818B]">Vencimento</dt>
                     <dd className="mt-0.5 text-sm font-medium text-[#E6E7EA] tabular-nums">
@@ -1003,6 +1101,68 @@ export default function NotaDetailPage() {
                 className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-medium text-white hover:bg-amber-600 disabled:opacity-60"
               >
                 {busy ? 'Salvando...' : 'Confirmar Em Análise'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Glosa do Material */}
+      {modalAction === 'GLOSA_MATERIAL' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={handleSaveGlosa}
+            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+          >
+            <h3 className="text-base font-semibold text-[#F3F4F6]">Glosa do Material</h3>
+            <p className="mt-1 text-xs text-[#9CA1AA]">
+              Marque quando a nota foi analisada com glosa e informe o valor descontado. O valor
+              final a pagar é calculado automaticamente.
+            </p>
+            <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-[#E6E7EA]">
+              <input
+                type="checkbox"
+                checked={glosaFlag}
+                onChange={(e) => {
+                  setGlosaFlag(e.target.checked);
+                  if (!e.target.checked) setGlosaValor('');
+                }}
+                className="h-4 w-4 accent-amber-600"
+              />
+              Analisado com glosa
+            </label>
+            <div className="mt-3">
+              <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
+                Valor da glosa (R$)
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                disabled={!glosaFlag}
+                required={glosaFlag}
+                value={glosaValor}
+                onChange={(e) => setGlosaValor(e.target.value)}
+                placeholder="0,00"
+                className={`${modalInputCls} disabled:cursor-not-allowed disabled:opacity-50`}
+              />
+            </div>
+            <p className="mt-2 text-[11px] text-[#7C818B]">
+              Valor final a pagar = valor da nota − valor da glosa
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAction(null)}
+                className="rounded-lg border border-[#2A2C32] bg-[#131416] px-4 py-2 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-medium text-white hover:bg-amber-600 disabled:opacity-60"
+              >
+                {busy ? 'Salvando...' : 'Salvar glosa'}
               </button>
             </div>
           </form>

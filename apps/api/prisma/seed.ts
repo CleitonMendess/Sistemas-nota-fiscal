@@ -296,6 +296,8 @@ async function main() {
       mesReferencia: mesAtual,
       statusPagamento: StatusPagamento.EM_ANALISE_GLOSA,
       motivoGlosa: 'Convênio questionou cobrança de 2 parafusos excedentes vs folha de sala.',
+      analisadaComGlosa: true,
+      valorGlosa: '780.00',
       observacoes: 'Aguardando recurso de glosa junto à auditoria médica.',
     },
   ];
@@ -311,8 +313,7 @@ async function main() {
       },
     });
     if (!existing) {
-      const created = await prisma.notaFiscal.create({
-        data: {
+      const created = await prisma.notaFiscal.create({        data: {
           fornecedorId: n.fornecedorId,
           hospitalLocal: n.hospitalLocal,
           paciente: encryptSeedPhi(n.paciente),
@@ -331,6 +332,8 @@ async function main() {
           statusPagamento: n.statusPagamento,
           motivoRejeicao: n.motivoRejeicao ?? null,
           motivoGlosa: (n as { motivoGlosa?: string }).motivoGlosa ?? null,
+          analisadaComGlosa: (n as { analisadaComGlosa?: boolean }).analisadaComGlosa ?? false,
+          valorGlosa: (n as { valorGlosa?: string }).valorGlosa ?? null,
           dataPrevisaoPagamento: (n as { dataPrevisaoPagamento?: string }).dataPrevisaoPagamento
             ? new Date(`${(n as { dataPrevisaoPagamento?: string }).dataPrevisaoPagamento}T00:00:00.000Z`)
             : null,

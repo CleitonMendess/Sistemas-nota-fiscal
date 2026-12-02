@@ -13,6 +13,7 @@ import {
   ReenvioNotaInput,
   StatusPagamento as SharedStatus,
   todaySaoPaulo,
+  UpdateGlosaInput,
   UpdateNotaInput,
   UpdateNotaStatusInput,
 } from '@opme/shared';
@@ -465,6 +466,8 @@ export class NotasService {
       dataCirurgia: Date | null;
       dataEmissao: Date;
       valorTotal: Prisma.Decimal;
+      analisadaComGlosa: boolean;
+      valorGlosa: Prisma.Decimal | null;
       vencimento: Date;
       mesReferencia: string;
       statusPagamento: StatusPagamento;
@@ -501,6 +504,15 @@ export class NotasService {
         dataCirurgia: toIsoDate(n.dataCirurgia),
         dataEmissao: toIsoDate(n.dataEmissao),
         valorTotal: n.valorTotal.toFixed(2),
+        // Glosa é controle interno do setor OPME: nunca exposta ao fornecedor
+        analisadaComGlosa: isFornecedor ? false : n.analisadaComGlosa,
+        valorGlosa: isFornecedor ? null : n.valorGlosa ? n.valorGlosa.toFixed(2) : null,
+        valorFinal: (isFornecedor
+          ? n.valorTotal
+          : n.analisadaComGlosa && n.valorGlosa
+            ? n.valorTotal.minus(n.valorGlosa)
+            : n.valorTotal
+        ).toFixed(2),
         vencimento: vencIso,
         vencida: emAberto && vencIso < hoje,
         mesReferencia: n.mesReferencia,
@@ -529,6 +541,8 @@ export class NotasService {
       dataCirurgia: true,
       dataEmissao: true,
       valorTotal: true,
+      analisadaComGlosa: true,
+      valorGlosa: true,
       vencimento: true,
       mesReferencia: true,
       statusPagamento: true,
@@ -658,6 +672,15 @@ export class NotasService {
       chaveAcesso: nota.chaveAcesso,
       dataEmissao: toIsoDate(nota.dataEmissao),
       valorTotal: nota.valorTotal.toFixed(2),
+      // Glosa é controle interno do setor OPME: nunca exposta ao fornecedor
+      analisadaComGlosa: isFornecedor ? false : nota.analisadaComGlosa,
+      valorGlosa: isFornecedor ? null : nota.valorGlosa ? nota.valorGlosa.toFixed(2) : null,
+      valorFinal: (isFornecedor
+        ? nota.valorTotal
+        : nota.analisadaComGlosa && nota.valorGlosa
+          ? nota.valorTotal.minus(nota.valorGlosa)
+          : nota.valorTotal
+      ).toFixed(2),
       vencimento: vencIso,
       vencida: emAberto && vencIso < hoje,
       mesReferencia: nota.mesReferencia,
@@ -890,6 +913,24 @@ export class NotasService {
       );
     }
 
+    const mergedValorTotal = input.valorTotal ?? nota.valorTotal.toFixed(2);
+    if (nota.analisadaComGlosa && nota.valorGlosa) {
+      if (new Prisma.Decimal(mergedValorTotal).lessThan(nota.valorGlosa)) {
+        throw new AppException(
+          'GLOSA_MAIOR_QUE_TOTAL',
+          'O valor total da nota não pode ser menor que o valor da glosa.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          [
+            {
+              field: 'valorTotal',
+              code: 'LTE_VALOR_TOTAL',
+              message: 'Ajuste ou remova a glosa antes de reduzir o valor total.',
+            },
+          ],
+        );
+      }
+    }
+
     const camposAlterados = Object.keys(input);
     const dataUpdate: Prisma.NotaFiscalUpdateManyMutationInput = {
       versao: { increment: 1 },
@@ -1078,6 +1119,8 @@ export class NotasService {
           observacoes: input.observacoes ?? null,
           statusPagamento: StatusPagamento.PENDENTE,
           motivoRejeicao: null,
+          analisadaComGlosa: false,
+          valorGlosa: null,
           conferidoPorId: null,
           conferidoEm: null,
           conferidoObservacao: null,
@@ -1135,6 +1178,77 @@ export class NotasService {
     });
 
     return { status: HttpStatus.OK, body };
+  }
+
+  async updateGlosa(id: string, input: UpdateGlosaInput, expectedVersion: number, actor: AuthUser) {
+    if (actor.perfil !== Perfil.ADMIN) {
+      throw new AppException(
+        'FORBIDDEN',
+        'Apenas o setor OPME pode registrar a glosa do material.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
+    if (!nota) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    if (
+      nota.statusPagamento === StatusPagamento.PAGA ||
+      nota.statusPagamento === StatusPagamento.REJEITADA
+    ) {
+      throw new AppException(
+        'GLOSA_NAO_PERMITIDA',
+        'Não é possível registrar glosa em nota paga ou rejeitada.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    let valorGlosa: Prisma.Decimal | null = null;
+    if (input.analisadaComGlosa) {
+      valorGlosa = new Prisma.Decimal(input.valorGlosa!);
+      if (valorGlosa.greaterThan(nota.valorTotal)) {
+        throw new AppException(
+          'VALIDATION_ERROR',
+          'O valor da glosa não pode ser maior que o valor total da nota.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          [
+            {
+              field: 'valorGlosa',
+              code: 'LTE_VALOR_TOTAL',
+              message: 'Informe um valor de glosa menor ou igual ao valor total.',
+            },
+          ],
+        );
+      }
+    }
+
+    const updated = await this.prisma.notaFiscal.updateMany({
+      where: { id, versao: expectedVersion },
+      data: {
+        analisadaComGlosa: input.analisadaComGlosa,
+        valorGlosa,
+        versao: { increment: 1 },
+      },
+    });
+
+    if (updated.count === 0) {
+      throw new AppException(
+        'VERSION_CONFLICT',
+        'A nota foi alterada por outro usuário. Recarregue e tente novamente.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const nextVersion = expectedVersion + 1;
+    return {
+      id,
+      analisadaComGlosa: input.analisadaComGlosa,
+      valorGlosa: valorGlosa ? valorGlosa.toFixed(2) : null,
+      valorFinal: (valorGlosa ? nota.valorTotal.minus(valorGlosa) : nota.valorTotal).toFixed(2),
+      versao: nextVersion,
+    };
   }
 
   async updateStatus(

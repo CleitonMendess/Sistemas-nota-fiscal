@@ -9,6 +9,7 @@ import {
   normalizeCnpj,
   Perfil,
   StatusPagamento,
+  updateGlosaSchema,
   updateNotaStatusSchema,
 } from './index';
 
@@ -94,11 +95,37 @@ describe('Nota & LGPD helpers', () => {
     }
   });
 
-  it('requires motivo on REJEITADA and dataPagamento on PAGA', () => {
-    expect(updateNotaStatusSchema.safeParse({ status: 'REJEITADA' }).success).toBe(false);
+  it('requires motivo on REJEITADA and dataPagamento on PAGA', () => {    expect(updateNotaStatusSchema.safeParse({ status: 'REJEITADA' }).success).toBe(false);
     expect(updateNotaStatusSchema.safeParse({ status: 'PAGA' }).success).toBe(false);
     expect(
       updateNotaStatusSchema.safeParse({ status: 'REJEITADA', motivo: 'Divergência no convênio' }).success,
     ).toBe(true);
+  });
+});
+
+describe('Glosa do material (flag de controle)', () => {
+  it('aceita flag com valor e normaliza para 2 casas', () => {
+    const ok = updateGlosaSchema.safeParse({ analisadaComGlosa: true, valorGlosa: '1500.5' });
+    expect(ok.success).toBe(true);
+    if (ok.success) expect(ok.data.valorGlosa).toBe('1500.50');
+  });
+
+  it('aceita remover o flag sem valor', () => {
+    expect(updateGlosaSchema.safeParse({ analisadaComGlosa: false }).success).toBe(true);
+  });
+
+  it('rejeita flag true sem valor', () => {
+    const res = updateGlosaSchema.safeParse({ analisadaComGlosa: true });
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.issues[0].path).toEqual(['valorGlosa']);
+    }
+  });
+
+  it('rejeita valor zero, negativo, mais de 2 casas e flag false com valor', () => {
+    expect(updateGlosaSchema.safeParse({ analisadaComGlosa: true, valorGlosa: '0' }).success).toBe(false);
+    expect(updateGlosaSchema.safeParse({ analisadaComGlosa: true, valorGlosa: '-10' }).success).toBe(false);
+    expect(updateGlosaSchema.safeParse({ analisadaComGlosa: true, valorGlosa: '10.001' }).success).toBe(false);
+    expect(updateGlosaSchema.safeParse({ analisadaComGlosa: false, valorGlosa: '10' }).success).toBe(false);
   });
 });

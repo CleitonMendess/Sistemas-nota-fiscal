@@ -14,6 +14,9 @@ export interface ReportNotaItem {
   dataCirurgia: string | null;
   dataEmissao: string;
   valorTotal: string;
+  analisadaComGlosa?: boolean;
+  valorGlosa?: string | null;
+  valorFinal?: string | null;
   vencimento: string;
   dataPrevisaoPagamento: string | null;
   mesReferencia: string;
@@ -30,27 +33,115 @@ const STATUS_LABELS: Record<string, string> = {
   REJEITADA: 'Rejeitada',
 };
 
-export function exportNotasXlsx(notas: ReportNotaItem[], filtersSummary: string) {
+/** Converte string monetária em centavos inteiros (evita erro de ponto flutuante). */
+function toCents(value: string | number | null | undefined): number {
+  if (value === null || value === undefined || value === '') return 0;
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
+function centsToDecimal(cents: number): number {
+  return Number((cents / 100).toFixed(2));
+}
+
+function centsToBrl(cents: number): string {
+  return formatCurrencyBr(centsToDecimal(cents));
+}
+
+/** Neutraliza formula injection em células de texto exportadas para XLSX. */
+function safeCell(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
+function notaValorFinalCents(n: ReportNotaItem): number {
+  if (n.valorFinal !== undefined && n.valorFinal !== null) return toCents(n.valorFinal);
+  const total = toCents(n.valorTotal);
+  return total - (n.analisadaComGlosa ? toCents(n.valorGlosa) : 0);
+}
+
+function notaValorGlosaCents(n: ReportNotaItem): number {
+  return n.analisadaComGlosa ? toCents(n.valorGlosa) : 0;
+}
+
+export interface ReportBuildOptions {
+  /** Glosa é controle interno do setor OPME: false para o fornecedor. */
+  showGlosa?: boolean;
+}
+
+export interface NotasReportTotals {
+  totalNotasCents: number;
+  totalGlosasCents: number;
+  totalFinalCents: number;
+  totalAbertoCents: number;
+  totalPagoCents: number;
+}
+
+export function computeNotasReportTotals(notas: ReportNotaItem[]): NotasReportTotals {
+  const OPEN = ['PENDENTE', 'APROVADA', 'APRAZADA', 'EM_ANALISE_GLOSA'];
+  const acc: NotasReportTotals = {
+    totalNotasCents: 0,
+    totalGlosasCents: 0,
+    totalFinalCents: 0,
+    totalAbertoCents: 0,
+    totalPagoCents: 0,
+  };
+  for (const n of notas) {
+    const finalCents = notaValorFinalCents(n);
+    acc.totalNotasCents += toCents(n.valorTotal);
+    acc.totalGlosasCents += notaValorGlosaCents(n);
+    acc.totalFinalCents += finalCents;
+    if (n.statusPagamento === 'PAGA') acc.totalPagoCents += finalCents;
+    else if (OPEN.includes(n.statusPagamento)) acc.totalAbertoCents += finalCents;
+  }
+  return acc;
+}
+
+/** Sumário de filtros para o relatório. Nunca ecoa o nome do paciente. */
+export function buildReportFiltersSummary(filtersSummary: string, hasPacienteFilter: boolean): string {
+  const parts = (filtersSummary || '')
+    .split('|')
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0)
+    // nunca ecoa nome de paciente, mesmo que um chamador antigo inclua
+    .filter((p) => !/^(paciente|filtro de paciente)\s*:/i.test(p))
+    .filter((p) => p !== 'Geral (todas as notas)' && p !== 'Geral (sem filtros)');
+
+  if (hasPacienteFilter) parts.push('Filtro de paciente aplicado (nome omitido)');
+  return parts.length > 0 ? parts.join(' | ') : 'Geral (sem filtros)';
+}
+
+export function buildNotasXlsxRows(
+  notas: ReportNotaItem[],
+  filtersSummary: string,
+  options: ReportBuildOptions = {},
+) {
+  const showGlosa = options.showGlosa ?? true;
+  const safeSummary = buildReportFiltersSummary(filtersSummary, false);
   const rows = notas.map((n) => ({
-    'NF-e': n.numeroNfe,
-    'Série': n.serieNfe,
+    'NF-e': safeCell(n.numeroNfe),
+    'Série': safeCell(n.serieNfe),
     Tipo: n.tipoNota === 'REMESSA' ? 'Consignação' : 'Venda Direta',
-    Fornecedor: n.fornecedor.razaoSocial,
+    Fornecedor: safeCell(n.fornecedor.razaoSocial),
     'Data Emissão': formatDateBr(n.dataEmissao),
     'Data Cirurgia': n.dataCirurgia ? formatDateBr(n.dataCirurgia) : '—',
     Vencimento: formatDateBr(n.vencimento),
-    'Referência': n.mesReferencia,
-    Paciente: n.paciente || 'Estoque',
-    Convênio: n.convenio || '—',
-    Guia: n.numeroGuia || '—',
-    Cirurgião: n.cirurgiao || '—',
-    'Valor (R$)': Number(n.valorTotal),
+    'Referência': safeCell(n.mesReferencia),
+    Convênio: safeCell(n.convenio || '—'),
+    Guia: safeCell(n.numeroGuia || '—'),
+    'Cirurgião': safeCell(n.cirurgiao || '—'),
+    'Valor da Nota (R$)': centsToDecimal(toCents(n.valorTotal)),
+    ...(showGlosa
+      ? {
+          'Valor da Glosa (R$)': centsToDecimal(notaValorGlosaCents(n)),
+          'Valor Final (R$)': centsToDecimal(notaValorFinalCents(n)),
+        }
+      : {}),
     Status: STATUS_LABELS[n.statusPagamento] || n.statusPagamento,
     'Previsão Pgto': n.dataPrevisaoPagamento ? formatDateBr(n.dataPrevisaoPagamento) : '—',
-    'Conferido Por': n.conferidoPor?.nome || '—',
+    'Conferido Por': safeCell(n.conferidoPor?.nome || '—'),
   }));
 
-  const totalValor = notas.reduce((acc, n) => acc + Number(n.valorTotal), 0);
+  const totals = computeNotasReportTotals(notas);
   rows.push({
     'NF-e': 'TOTAL',
     'Série': '',
@@ -60,18 +151,33 @@ export function exportNotasXlsx(notas: ReportNotaItem[], filtersSummary: string)
     'Data Cirurgia': '',
     Vencimento: '',
     'Referência': '',
-    Paciente: '',
     Convênio: '',
     Guia: '',
-    Cirurgião: filtersSummary,
-    'Valor (R$)': Number(totalValor.toFixed(2)),
+    'Cirurgião': safeSummary,
+    'Valor da Nota (R$)': centsToDecimal(totals.totalNotasCents),
+    ...(showGlosa
+      ? {
+          'Valor da Glosa (R$)': centsToDecimal(totals.totalGlosasCents),
+          'Valor Final (R$)': centsToDecimal(totals.totalFinalCents),
+        }
+      : {}),
     Status: '',
     'Previsão Pgto': '',
     'Conferido Por': '',
   });
 
+  return rows;
+}
+
+export function exportNotasXlsx(
+  notas: ReportNotaItem[],
+  filtersSummary: string,
+  options: ReportBuildOptions = {},
+) {
+  const rows = buildNotasXlsxRows(notas, filtersSummary, options);
+
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [
+  const baseCols = [
     { wch: 11 },
     { wch: 6 },
     { wch: 13 },
@@ -80,15 +186,15 @@ export function exportNotasXlsx(notas: ReportNotaItem[], filtersSummary: string)
     { wch: 13 },
     { wch: 13 },
     { wch: 10 },
-    { wch: 24 },
     { wch: 16 },
     { wch: 15 },
     { wch: 22 },
-    { wch: 14 },
-    { wch: 13 },
-    { wch: 14 },
-    { wch: 24 },
+    { wch: 16 },
   ];
+  ws['!cols'] =
+    (options.showGlosa ?? true)
+      ? [...baseCols, { wch: 16 }, { wch: 16 }, { wch: 13 }, { wch: 14 }, { wch: 24 }]
+      : [...baseCols, { wch: 13 }, { wch: 14 }, { wch: 24 }];
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Notas OPME');
@@ -121,7 +227,7 @@ export function exportResumoFornecedoresXlsx(notas: ReportNotaItem[]) {
   const rows = [...bySupplier.values()]
     .sort((a, b) => b.total - a.total)
     .map((r) => ({
-      Fornecedor: r.fornecedor,
+      Fornecedor: safeCell(r.fornecedor),
       'Qtd. Notas': r.qtd,
       'Em Aberto (R$)': Number(r.aberto.toFixed(2)),
       'Pago (R$)': Number(r.pago.toFixed(2)),
@@ -143,14 +249,14 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export function openNotasReportPdf(notas: ReportNotaItem[], filtersSummary: string) {
-  const totalValor = notas.reduce((acc, n) => acc + Number(n.valorTotal), 0);
-  const totalPago = notas
-    .filter((n) => n.statusPagamento === 'PAGA')
-    .reduce((acc, n) => acc + Number(n.valorTotal), 0);
-  const totalAberto = notas
-    .filter((n) => ['PENDENTE', 'APROVADA', 'APRAZADA', 'EM_ANALISE_GLOSA'].includes(n.statusPagamento))
-    .reduce((acc, n) => acc + Number(n.valorTotal), 0);
+export function buildNotasReportHtml(
+  notas: ReportNotaItem[],
+  filtersSummary: string,
+  options: ReportBuildOptions = {},
+) {
+  const showGlosa = options.showGlosa ?? true;
+  const safeSummary = buildReportFiltersSummary(filtersSummary, false);
+  const totals = computeNotasReportTotals(notas);
 
   const geradoEm = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
@@ -162,17 +268,20 @@ export function openNotasReportPdf(notas: ReportNotaItem[], filtersSummary: stri
         <td>${escapeHtml(n.dataCirurgia ? formatDateBr(n.dataCirurgia) : '—')}</td>
         <td><strong>${escapeHtml(n.numeroNfe)}</strong> / ${escapeHtml(n.serieNfe)}</td>
         <td>${escapeHtml(n.fornecedor.razaoSocial)}</td>
-        <td>${escapeHtml(n.paciente || 'Estoque')}</td>
         <td>${escapeHtml(n.convenio || '—')}</td>
         <td>${escapeHtml(formatDateBr(n.vencimento))}${n.dataPrevisaoPagamento ? `<br><span class="sub">Prev. ${escapeHtml(formatDateBr(n.dataPrevisaoPagamento))}</span>` : ''}</td>
         <td class="num">${escapeHtml(formatCurrencyBr(n.valorTotal))}</td>
+        ${showGlosa
+          ? `<td class="num glosa">${n.analisadaComGlosa && n.valorGlosa ? escapeHtml(formatCurrencyBr(n.valorGlosa)) : '—'}</td>
+        <td class="num final">${escapeHtml(formatCurrencyBr(centsToDecimal(notaValorFinalCents(n))))}</td>`
+          : ''}
         <td>${escapeHtml(STATUS_LABELS[n.statusPagamento] || n.statusPagamento)}</td>
         <td>${escapeHtml(n.conferidoPor?.nome || '—')}</td>
       </tr>`,
     )
     .join('');
 
-  const html = `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
@@ -185,14 +294,16 @@ export function openNotasReportPdf(notas: ReportNotaItem[], filtersSummary: stri
     .header h1 { font-size: 16px; margin: 0; color: #0f766e; }
     .header .meta { font-size: 10px; color: #475569; text-align: right; }
     .filters { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; font-size: 10px; color: #334155; }
-    .summary { display: flex; gap: 16px; margin-bottom: 10px; }
-    .sum-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; min-width: 150px; }
+    .summary { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+    .sum-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; min-width: 130px; }
     .sum-box .lbl { font-size: 9px; text-transform: uppercase; color: #64748b; }
     .sum-box .val { font-size: 13px; font-weight: bold; margin-top: 2px; }
     table { width: 100%; border-collapse: collapse; }
     th, td { border-bottom: 1px solid #e2e8f0; padding: 5px 6px; text-align: left; vertical-align: top; }
     th { background: #f1f5f9; font-size: 9.5px; text-transform: uppercase; color: #475569; border-top: 1px solid #cbd5e1; }
     .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .glosa { color: #b45309; }
+    .final { color: #047857; font-weight: bold; }
     .sub { font-size: 9px; color: #4338ca; }
     tfoot td { font-weight: bold; background: #f8fafc; border-top: 2px solid #94a3b8; }
     .actions { margin-bottom: 12px; text-align: right; }
@@ -214,11 +325,15 @@ export function openNotasReportPdf(notas: ReportNotaItem[], filtersSummary: stri
       <div>Registros: <strong>${notas.length}</strong></div>
     </div>
   </div>
-  <div class="filters"><strong>Parâmetros aplicados:</strong> ${escapeHtml(filtersSummary || 'Geral (sem filtros)')}</div>
+  <div class="filters"><strong>Parâmetros aplicados:</strong> ${escapeHtml(safeSummary)}</div>
   <div class="summary">
-    <div class="sum-box"><div class="lbl">Total Geral</div><div class="val">${escapeHtml(formatCurrencyBr(totalValor))}</div></div>
-    <div class="sum-box"><div class="lbl">Em Aberto</div><div class="val">${escapeHtml(formatCurrencyBr(totalAberto))}</div></div>
-    <div class="sum-box"><div class="lbl">Pago</div><div class="val" style="color:#047857;">${escapeHtml(formatCurrencyBr(totalPago))}</div></div>
+    <div class="sum-box"><div class="lbl">Total Notas</div><div class="val">${escapeHtml(centsToBrl(totals.totalNotasCents))}</div></div>
+    ${showGlosa
+      ? `<div class="sum-box"><div class="lbl">Total Glosas</div><div class="val" style="color:#b45309;">${escapeHtml(centsToBrl(totals.totalGlosasCents))}</div></div>
+    <div class="sum-box"><div class="lbl">Total Final</div><div class="val" style="color:#047857;">${escapeHtml(centsToBrl(totals.totalFinalCents))}</div></div>`
+      : ''}
+    <div class="sum-box"><div class="lbl">Em Aberto</div><div class="val">${escapeHtml(centsToBrl(totals.totalAbertoCents))}</div></div>
+    <div class="sum-box"><div class="lbl">Pago</div><div class="val" style="color:#047857;">${escapeHtml(centsToBrl(totals.totalPagoCents))}</div></div>
   </div>
   <table>
     <thead>
@@ -227,10 +342,11 @@ export function openNotasReportPdf(notas: ReportNotaItem[], filtersSummary: stri
         <th>Cirurgia</th>
         <th>NF-e / Série</th>
         <th>Fornecedor</th>
-        <th>Paciente</th>
         <th>Convênio</th>
         <th>Vencimento</th>
-        <th class="num">Valor</th>
+        <th class="num">Valor da Nota</th>
+        ${showGlosa ? `<th class="num">Glosa</th>
+        <th class="num">Valor Final</th>` : ''}
         <th>Status</th>
         <th>Conferido Por</th>
       </tr>
@@ -238,14 +354,26 @@ export function openNotasReportPdf(notas: ReportNotaItem[], filtersSummary: stri
     <tbody>${tableRows}</tbody>
     <tfoot>
       <tr>
-        <td colspan="7">TOTAL (${notas.length} nota(s))</td>
-        <td class="num">${escapeHtml(formatCurrencyBr(totalValor))}</td>
-        <td colspan="2"></td>
+        <td colspan="6">TOTAL (${notas.length} nota(s))</td>
+        <td class="num">${escapeHtml(centsToBrl(totals.totalNotasCents))}</td>
+        ${showGlosa
+          ? `<td class="num">${escapeHtml(centsToBrl(totals.totalGlosasCents))}</td>
+        <td class="num">${escapeHtml(centsToBrl(totals.totalFinalCents))}</td>
+        <td colspan="2"></td>`
+          : '<td colspan="2"></td>'}
       </tr>
     </tfoot>
   </table>
 </body>
 </html>`;
+}
+
+export function openNotasReportPdf(
+  notas: ReportNotaItem[],
+  filtersSummary: string,
+  options: ReportBuildOptions = {},
+) {
+  const html = buildNotasReportHtml(notas, filtersSummary, options);
 
   const win = window.open('', '_blank');
   if (!win) {

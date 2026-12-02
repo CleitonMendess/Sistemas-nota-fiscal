@@ -173,3 +173,13 @@ Notas: empresa já vem do token (oculta/imutável); validação inline por campo
 - Contraste AA nos badges e textos; foco visível em todos os controles.
 - Formulários com `label` associado; erros anunciados (`aria-live`).
 - Tabelas com cabeçalhos semânticos (`<th scope>`); navegação por teclado completa.
+
+---
+
+## Glosa do material (flag de controle)
+
+Na tela `/notas/[id]`, o ADMIN vê a ação **Glosa do material** nas notas em PENDENTE, APROVADA, APRAZADA ou EM_ANALISE_GLOSA. O modal tem o checkbox **Analisado com glosa** e o campo **Valor da glosa (R$)**, habilitado só com o checkbox marcado. O texto abaixo do campo lembra a regra: valor final a pagar = valor da nota − valor da glosa.
+
+A nota flagada mostra um banner **Análise com glosa** com Valor da Nota, Valor da Glosa e Valor Final a Pagar. O card financeiro repete os três valores e a listagem mostra o badge **Com glosa** ao lado do status. O FORNECEDOR não vê ação, banner, badge nem valores de glosa: é controle interno do setor OPME.
+
+Nos relatórios XLSX e PDF, o nome do paciente não aparece. Entram as colunas Valor da Nota, Valor da Glosa e Valor Final, e os totais são Total Notas, Total Glosas, Total Final, Em Aberto e Pago (estes dois pelo valor final). Se houver filtro por paciente, o sumário mostra apenas "Filtro de paciente aplicado (nome omitido)".

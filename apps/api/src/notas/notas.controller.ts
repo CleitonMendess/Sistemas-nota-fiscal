@@ -28,6 +28,8 @@ import {
   Perfil,
   ReenvioNotaInput,
   reenvioNotaSchema,
+  UpdateGlosaInput,
+  updateGlosaSchema,
   UpdateNotaInput,
   updateNotaSchema,
   UpdateNotaStatusInput,
@@ -163,6 +165,18 @@ export class NotasController {
       getClientIp(req),
     );
     return res.status(result.status).json(result.body);
+  }
+
+  @Patch(':id/glosa')
+  @Roles(Perfil.ADMIN)
+  updateGlosa(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(updateGlosaSchema)) body: UpdateGlosaInput,
+    @Headers('if-match') ifMatch: string | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    const version = parseIfMatchVersion(ifMatch);
+    return this.service.updateGlosa(id, body, version, user);
   }
 
   @Patch(':id/status')

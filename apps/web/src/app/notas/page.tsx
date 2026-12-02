@@ -55,8 +55,7 @@ function NotasRelatorioContent() {
   const [order, setOrder] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
 
-  const [notas, setNotas] = useState<NotaItem[]>([]);
-  const [meta, setMeta] = useState({ page: 1, total: 0, totalPages: 1 });
+  const [notas, setNotas] = useState<NotaItem[]>([]);  const [meta, setMeta] = useState({ page: 1, total: 0, totalPages: 1 });
   const [fornecedores, setFornecedores] = useState<EmpresaOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -157,12 +156,14 @@ function NotasRelatorioContent() {
     if (dataCirurgiaInicio || dataCirurgiaFim) {
       parts.push(`Cirurgia: ${dataCirurgiaInicio || '...'} a ${dataCirurgiaFim || '...'}`);
     }
-    if (paciente.trim()) parts.push(`Paciente: ${paciente.trim()}`);
+    if (paciente.trim()) parts.push(`Filtro de paciente aplicado (nome omitido)`);
     if (status) parts.push(`Status: ${status === 'EM_ANALISE_GLOSA' ? 'Em Análise' : status}`);
     if (conferida === 'sim') parts.push('Conferidas pelo Gestor');
     if (conferida === 'nao') parts.push('Sem conferência do Gestor');
     return parts.length > 0 ? parts.join(' | ') : 'Geral (todas as notas)';
   };
+
+  const reportOptions = () => ({ showGlosa: user?.perfil === 'ADMIN' });
 
   const fetchAllFiltered = async () => {
     const res = await apiFetch<{ data: NotaItem[] }>(
@@ -178,7 +179,7 @@ function NotasRelatorioContent() {
         fetchAllFiltered(),
         import('@/lib/reports'),
       ]);
-      exportNotasXlsx(rows, buildFiltersSummary());
+      exportNotasXlsx(rows, buildFiltersSummary(), reportOptions());
     } finally {
       setExporting(false);
     }
@@ -191,7 +192,7 @@ function NotasRelatorioContent() {
         fetchAllFiltered(),
         import('@/lib/reports'),
       ]);
-      openNotasReportPdf(rows, buildFiltersSummary());
+      openNotasReportPdf(rows, buildFiltersSummary(), reportOptions());
     } finally {
       setExporting(false);
     }
@@ -220,9 +221,13 @@ function NotasRelatorioContent() {
         import('@/lib/reports'),
       ]);
       if (format === 'xlsx') {
-        exportNotasXlsx(res.data, 'Selecionadas para pagamento');
+        exportNotasXlsx(res.data, 'Selecionadas para pagamento', reportOptions());
       } else {
-        openNotasReportPdf(res.data, 'Selecionadas para pagamento (controle interno)');
+        openNotasReportPdf(
+          res.data,
+          'Selecionadas para pagamento (controle interno)',
+          reportOptions(),
+        );
       }
     } finally {
       setExporting(false);
@@ -729,11 +734,25 @@ function NotasRelatorioContent() {
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      <StatusBadge
-                        status={n.statusPagamento}
-                        vencida={n.vencida}
-                        conferidoPorNome={n.conferidoPor?.nome}
-                      />
+                      <div className="flex flex-col items-start gap-1">
+                        <StatusBadge
+                          status={n.statusPagamento}
+                          vencida={n.vencida}
+                          conferidoPorNome={n.conferidoPor?.nome}
+                        />
+                        {n.analisadaComGlosa && (
+                          <span
+                            title={
+                              n.valorGlosa
+                                ? `Glosa de ${formatCurrencyBr(n.valorGlosa)} · Final ${formatCurrencyBr(n.valorFinal || n.valorTotal)}`
+                                : 'Nota analisada com glosa'
+                            }
+                            className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-300"
+                          >
+                            Com glosa
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

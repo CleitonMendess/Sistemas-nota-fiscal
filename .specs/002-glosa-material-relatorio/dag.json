@@ -1,0 +1,117 @@
+{
+  "slug": "002-glosa-material-relatorio",
+  "title": "Flag de glosa do material no relatório",
+  "stack": ["backend", "frontend", "docs"],
+  "spec_path": ".specs/002-glosa-material-relatorio/SPEC.md",
+  "test_commands": [
+    "pnpm --filter @opme/shared build",
+    "pnpm typecheck",
+    "pnpm --filter @opme/shared test",
+    "pnpm --filter @opme/api test",
+    "pnpm --filter @opme/web test",
+    "python3 ~/.agents/skills/spec-driven-development/scripts/sdd_gate.py .specs/002-glosa-material-relatorio"
+  ],
+  "tasks": [
+    {
+      "id": "GT-001",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Escrever testes unitários do schema de glosa (flag sem valor, faixa, 2 casas, flag false com valor) e dos builders de relatório (sem paciente, colunas e totais)",
+      "depends_on": [],
+      "owned_files": ["packages/shared/src/shared.spec.ts", "apps/web/test/reports.spec.ts", "apps/web/vitest.config.ts"],
+      "acceptance_refs": ["AC-44", "AC-48"]
+    },
+    {
+      "id": "GT-010",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Adicionar analisadaComGlosa e valorGlosa ao schema Prisma e criar migração aditiva com CHECKs de flag/valor e faixa da glosa",
+      "depends_on": ["GT-001"],
+      "owned_files": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/prisma/migrations/20261202120000_glosa_material_analise/migration.sql"
+      ],
+      "acceptance_refs": ["AC-43"]
+    },
+    {
+      "id": "GT-011",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Adicionar updateGlosaSchema ao @opme/shared com validação monetária e regra flag/valor",
+      "depends_on": ["GT-010"],
+      "owned_files": ["packages/shared/src/schemas.ts"],
+      "acceptance_refs": ["AC-44"]
+    },
+    {
+      "id": "GT-012",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar updateGlosa no NotasService e rota PATCH /notas/:id/glosa com ADMIN-only e If-Match, sem auditoria e sem idempotência",
+      "depends_on": ["GT-011"],
+      "owned_files": [
+        "apps/api/src/notas/notas.service.ts",
+        "apps/api/src/notas/notas.controller.ts"
+      ],
+      "acceptance_refs": ["AC-43", "AC-45", "AC-46"]
+    },
+    {
+      "id": "GT-013",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Expor analisadaComGlosa, valorGlosa e valorFinal em GET /notas e GET /notas/:id; revalidar valorTotal na edição e limpar glosa no reenvio",
+      "depends_on": ["GT-012"],
+      "owned_files": ["apps/api/src/notas/notas.service.ts"],
+      "acceptance_refs": ["AC-47"]
+    },
+    {
+      "id": "GT-020",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar no detalhe o modal 'Glosa do material', o banner Análise com glosa e os três valores no card financeiro",
+      "depends_on": ["GT-013"],
+      "owned_files": ["apps/web/src/app/notas/[id]/page.tsx"],
+      "acceptance_refs": ["AC-49"]
+    },
+    {
+      "id": "GT-021",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Adicionar badge 'Com glosa' na listagem de notas",
+      "depends_on": ["GT-013"],
+      "owned_files": ["apps/web/src/app/notas/page.tsx"],
+      "acceptance_refs": ["AC-49"]
+    },
+    {
+      "id": "GT-022",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Remover paciente dos builders XLSX/PDF e adicionar Valor da Nota, Glosa e Valor Final com totais e filtro de paciente omitido",
+      "depends_on": ["GT-001", "GT-013"],
+      "owned_files": ["apps/web/src/lib/reports.ts"],
+      "acceptance_refs": ["AC-48"]
+    },
+    {
+      "id": "GT-030",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Rodar testes de schema e relatórios, typecheck e gate SDD",
+      "depends_on": ["GT-020", "GT-021", "GT-022"],
+      "owned_files": ["packages/shared/src/shared.spec.ts", "apps/web/test/reports.spec.ts"],
+      "acceptance_refs": ["AC-44", "AC-48"]
+    },
+    {
+      "id": "GT-040",
+      "agent": "06-devops-vps-git",
+      "phase": "ops",
+      "summary": "Atualizar docs derivados (modelo de dados, contrato de API, fluxos/UX) e roteiro manual de verificação visual",
+      "depends_on": ["GT-030"],
+      "owned_files": [
+        "docs/04-modelo-dados.md",
+        "docs/05-contrato-api.md",
+        "docs/03-fluxos-e-ux.md",
+        "apps/web/e2e/README.md"
+      ],
+      "acceptance_refs": ["AC-49"]
+    }
+  ]
+}

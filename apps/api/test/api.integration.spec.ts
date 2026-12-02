@@ -442,6 +442,125 @@ describe('OPME API Integration Tests', () => {
     await prisma.notaFiscal.delete({ where: { id: notaId } });
   });
 
+  it('registra, expõe e remove a glosa do material (flag de relatório)', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: String(Math.floor(100000 + Math.random() * 899999)),
+        dataEmissao: hoje,
+        valorTotal: '12400.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const notaId = createRes.body.id as string;
+
+    // Sem glosa: flag false, valor nulo e final igual ao total
+    const inicial = await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(inicial.body.analisadaComGlosa).toBe(false);
+    expect(inicial.body.valorGlosa).toBeNull();
+    expect(inicial.body.valorFinal).toBe('12400.00');
+
+    // Valor maior que a nota -> 422
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/glosa`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"1"')
+      .send({ analisadaComGlosa: true, valorGlosa: '12400.01' })
+      .expect(422);
+
+    // FORNECEDOR não escreve -> 403
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/glosa`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('If-Match', '"1"')
+      .send({ analisadaComGlosa: true, valorGlosa: '1500.00' })
+      .expect(403);
+
+    // ADMIN registra glosa -> 200, versao incrementada
+    const glosado = await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/glosa`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"1"')
+      .send({ analisadaComGlosa: true, valorGlosa: '1500.00' })
+      .expect(200);
+    expect(glosado.body).toMatchObject({
+      analisadaComGlosa: true,
+      valorGlosa: '1500.00',
+      valorFinal: '10900.00',
+      versao: 2,
+    });
+
+    // Listagem expõe os três valores para ADMIN
+    const listaAdmin = await request(app.getHttpServer())
+      .get('/api/v1/notas?limit=100')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const itemAdmin = listaAdmin.body.data.find((n: { id: string }) => n.id === notaId);
+    expect(itemAdmin.valorGlosa).toBe('1500.00');
+    expect(itemAdmin.valorFinal).toBe('10900.00');
+
+    const listaForn = await request(app.getHttpServer())
+      .get('/api/v1/notas?limit=100')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .expect(200);
+    // Glosa é controle interno: fornecedor não vê o flag nem o valor
+    const itemForn = listaForn.body.data.find((n: { id: string }) => n.id === notaId);
+    expect(itemForn.analisadaComGlosa).toBe(false);
+    expect(itemForn.valorGlosa).toBeNull();
+    expect(itemForn.valorFinal).toBe('12400.00');
+
+    // Concorrência: If-Match obsoleto -> 409
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/glosa`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"1"')
+      .send({ analisadaComGlosa: true, valorGlosa: '2000.00' })
+      .expect(409);
+
+    // Remover flag -> limpa valor e final volta ao total
+    const removido = await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/glosa`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"2"')
+      .send({ analisadaComGlosa: false })
+      .expect(200);
+    expect(removido.body).toMatchObject({
+      analisadaComGlosa: false,
+      valorGlosa: null,
+      valorFinal: '12400.00',
+      versao: 3,
+    });
+
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
+
+  it('bloqueia glosa em nota paga', async () => {
+    const paga = await prisma.notaFiscal.findFirst({
+      where: { statusPagamento: 'PAGA' },
+      select: { id: true, versao: true },
+    });
+    expect(paga).toBeTruthy();
+    if (!paga) return;
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${paga.id}/glosa`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', `"${paga.versao}"`)
+      .send({ analisadaComGlosa: true, valorGlosa: '10.00' })
+      .expect(409);
+  });
+
   it('FORNECEDOR cannot edit an existing PENDENTE nota (403)', async () => {
     const hoje = todaySaoPaulo();
     const mes = currentMonthSaoPaulo();

@@ -157,6 +157,21 @@ Response 200:
 ### PATCH /notas/:id — dono (enquanto PENDENTE) ou ADMIN
 Body: mesmos campos do POST (exceto `fornecedorId` e `status`). → 200 · 409 status ≠ PENDENTE · 404 terceiro.
 
+### PATCH /notas/:id/glosa — apenas ADMIN
+
+Registra o flag de controle e o valor da glosa do material. Não gera auditoria nem exige idempotência.
+Header `If-Match: "<versao>"` obrigatório.
+
+```json
+{ "analisadaComGlosa": true, "valorGlosa": "1500.00" }
+{ "analisadaComGlosa": false }
+```
+
+Response 200: `{ "id", "analisadaComGlosa", "valorGlosa", "valorFinal", "versao" }` ·
+422 para valor inválido/acima do total · 403 para FORNECEDOR · 409 para nota PAGA/REJEITADA ou `If-Match` obsoleto.
+
+`GET /notas` e `GET /notas/:id` incluem `analisadaComGlosa`, `valorGlosa` e `valorFinal` (`valorTotal - valorGlosa`) **somente para ADMIN**. Para FORNECEDOR os campos vêm como `false`, `null` e `valorTotal`: glosa é controle interno.
+
 ### PATCH /notas/:id/status — apenas ADMIN (exceto reenvio)
 
 Request por transição:

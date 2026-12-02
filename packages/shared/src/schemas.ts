@@ -307,6 +307,39 @@ export const updateNotaStatusSchema = z
   });
 export type UpdateNotaStatusInput = z.infer<typeof updateNotaStatusSchema>;
 
+// ─── Glosa do material (flag de controle) ──────────────────────────────────
+const glosaValorField = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d{1,2})?$/, 'Informe um valor numérico válido com até 2 casas decimais')
+  .refine((v) => Number(v) > 0, 'O valor da glosa deve ser maior que zero')
+  .refine((v) => Number(v) <= 9999999999.99, 'O valor da glosa excede o limite permitido')
+  .transform((v) => Number(v).toFixed(2));
+
+export const updateGlosaSchema = z
+  .object({
+    analisadaComGlosa: z.boolean(),
+    valorGlosa: glosaValorField.optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.analisadaComGlosa && !data.valorGlosa) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['valorGlosa'],
+        message: 'Informe o valor da glosa quando a nota está marcada como analisada com glosa',
+      });
+    }
+    if (!data.analisadaComGlosa && data.valorGlosa) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['valorGlosa'],
+        message: 'Remova o valor da glosa ou marque a nota como analisada com glosa',
+      });
+    }
+  });
+export type UpdateGlosaInput = z.infer<typeof updateGlosaSchema>;
+
 export const conferirNotaSchema = z
   .object({
     observacao: z

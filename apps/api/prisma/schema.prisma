@@ -88,6 +88,8 @@ model NotaFiscal {
   statusPagamento       StatusPagamento @default(PENDENTE) @map("status_pagamento")
   motivoRejeicao        String?         @map("motivo_rejeicao") @db.VarChar(500)
   motivoGlosa           String?         @map("motivo_glosa") @db.VarChar(500)
+  analisadaComGlosa     Boolean         @default(false) @map("analisada_com_glosa")
+  valorGlosa            Decimal?        @map("valor_glosa") @db.Decimal(12, 2)
   dataPrevisaoPagamento DateTime?       @map("data_previsao_pagamento") @db.Date
   dataPagamento         DateTime?       @map("data_pagamento") @db.Date
   observacoes           String?         @map("observacoes") @db.VarChar(500)

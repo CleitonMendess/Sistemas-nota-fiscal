@@ -108,6 +108,9 @@ erDiagram
 | mes_referencia | VARCHAR(7) | ❌ | — | CHECK regex `^\d{4}-(0[1-9]\|1[0-2])$` (RN-07) | Competência |
 | status_pagamento | ENUM | ❌ | `PENDENTE` | `PENDENTE \| APROVADA \| PAGA \| REJEITADA` | Máquina de estados RN-01 |
 | motivo_rejeicao | VARCHAR(500) | ✅ | NULL | Obrigatório quando REJEITADA (FR-18) | |
+| motivo_glosa | VARCHAR(500) | ✅ | NULL | Texto do status EM_ANALISE_GLOSA | |
+| analisada_com_glosa | BOOLEAN | ❌ | false | Flag de controle/relatório | Nota analisada com glosa de material |
+| valor_glosa | DECIMAL(12,2) | ✅ | NULL | CHECK `> 0 AND <= valor_total`; obrigatório quando `analisada_com_glosa` | Valor descontado da nota |
 | created_at / updated_at | TIMESTAMP | ❌ | now()/auto | — | UTC |
 
 ### 2.4 `auditoria` (append-only — nunca UPDATE/DELETE)
