@@ -11,7 +11,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Rede Medical — Gestão de Notas Fiscais OPME',
+  title: 'OPME NFE',
   description: 'Controle, aprovação e acompanhamento financeiro de Notas Fiscais OPME.',
 };
 

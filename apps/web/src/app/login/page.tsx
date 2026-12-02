@@ -38,10 +38,10 @@ export default function LoginPage() {
       <div className="w-full max-w-md rounded-xl border border-[#25272B] bg-[#18191B] p-8">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-[#2A6F68] text-base font-semibold text-white">
-            RM
+            ON
           </div>
           <h1 className="text-lg font-semibold tracking-tight text-[#F3F4F6]">
-            Rede Medical · Setor OPME
+            OPME NFE
           </h1>
           <p className="mt-1 text-xs text-[#9CA3AF]">
             Gestão de Notas Fiscais de Órteses, Próteses e Materiais Especiais
