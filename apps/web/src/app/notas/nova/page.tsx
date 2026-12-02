@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, CheckCircle2, FileUp, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, FileUp, Plus, Trash2, X } from 'lucide-react';
 import { currentMonthSaoPaulo, todaySaoPaulo } from '@opme/shared';
 import { AppShell } from '@/components/AppShell';
 import { useAuth } from '@/contexts/AuthContext';
@@ -12,6 +12,16 @@ import { ApiError, apiFetch, apiUploadPdf, generateIdempotencyKey } from '@/lib/
 interface EmpresaOption {
   id: string;
   razaoSocial: string;
+}
+
+interface ManualMaterial {
+  id: string;
+  nome: string;
+  quantidade: string;
+  valor: string;
+  lote: string;
+  referencia: string;
+  vencimento: string;
 }
 
 interface PdfImportResponse {
@@ -65,6 +75,18 @@ export default function NovaNotaPage() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+
+  const [materiaisManuais, setMateriaisManuais] = useState<ManualMaterial[]>([]);
+  const [showMaterialForm, setShowMaterialForm] = useState(false);
+  const [matForm, setMatForm] = useState({
+    nome: '',
+    quantidade: '1',
+    valor: '',
+    lote: '',
+    referencia: '',
+    vencimento: '',
+  });
+  const [matError, setMatError] = useState<string | null>(null);
 
   useEffect(() => {
     if (user?.perfil === 'ADMIN') {
@@ -164,7 +186,26 @@ export default function NovaNotaPage() {
       if (user?.perfil === 'ADMIN') payload.fornecedorId = form.fornecedorId;
       if (form.numeroGuia.trim()) payload.numeroGuia = form.numeroGuia.trim();
       if (form.chaveAcesso.trim()) payload.chaveAcesso = form.chaveAcesso.trim();
-      if (form.observacoes.trim()) payload.observacoes = form.observacoes.trim();
+
+      const obsParts: string[] = [];
+      if (materiaisManuais.length > 0) {
+        const itensFmt = materiaisManuais.map((m) => {
+          const meta: string[] = [`Vlr: ${m.valor.replace(',', '.')}`];
+          if (m.lote.trim()) meta.push(`Lote: ${m.lote.trim()}`);
+          if (m.referencia.trim()) meta.push(`Ref: ${m.referencia.trim()}`);
+          if (m.vencimento.trim()) {
+            const [y, mo, d] = m.vencimento.split('-');
+            meta.push(`Venc: ${y && mo && d ? `${d}/${mo}/${y}` : m.vencimento}`);
+          }
+          return `${m.quantidade}x ${m.nome.trim()} [${meta.join(' | ')}]`;
+        });
+        obsParts.push(`Itens: ${itensFmt.join('; ')}`);
+      }
+      if (form.observacoes.trim()) obsParts.push(form.observacoes.trim());
+      if (obsParts.length > 0) {
+        payload.observacoes = obsParts.join(' | ').slice(0, 500);
+      }
+
       if (form.pdfStorageKey) {
         payload.pdfStorageKey = form.pdfStorageKey;
         payload.pdfOriginalName = form.pdfOriginalName;
@@ -589,14 +630,212 @@ export default function NovaNotaPage() {
               <label htmlFor="observacoes" className={labelCls}>
                 Resumo dos Materiais OPME / Observações
               </label>
-              <textarea
-                id="observacoes"
-                rows={2}
-                value={form.observacoes}
-                onChange={set('observacoes')}
-                placeholder="Ex: Prótese total de joelho + cimento ortopédico (lote conferido no centro cirúrgico)"
-                className={inputCls}
-              />
+              <div className="flex items-stretch gap-2">
+                <textarea
+                  id="observacoes"
+                  rows={2}
+                  value={form.observacoes}
+                  onChange={set('observacoes')}
+                  placeholder="Ex: Prótese total de joelho + cimento ortopédico (lote conferido no centro cirúrgico)"
+                  className={inputCls}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMatError(null);
+                    setShowMaterialForm((v) => !v);
+                  }}
+                  title="Adicionar material manualmente"
+                  aria-label="Adicionar material manualmente"
+                  className={`flex w-10 shrink-0 items-center justify-center rounded-md border transition ${
+                    showMaterialForm
+                      ? 'border-[#5EA89E] bg-[#1B2B29] text-[#7CC4BA]'
+                      : 'border-[#2A2C32] bg-[#131416] text-[#9CA1AA] hover:border-[#3A3E46] hover:bg-[#1E2024] hover:text-[#F3F4F6]'
+                  }`}
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+
+              {showMaterialForm && (
+                <div className="mt-3 rounded-lg border border-[#2A2C32] bg-[#141517] p-3.5">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#E6E7EA]">
+                      Adicionar Material Manualmente
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMaterialForm(false)}
+                      className="text-xs text-[#7C818B] hover:text-[#E6E7EA]"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-6">
+                    <div className="sm:col-span-3">
+                      <label className="mb-1 block text-[11px] font-medium text-[#9CA1AA]">
+                        Nome do Material *
+                      </label>
+                      <input
+                        type="text"
+                        value={matForm.nome}
+                        onChange={(e) => setMatForm((f) => ({ ...f, nome: e.target.value }))}
+                        placeholder="Ex: Parafuso Pedicular 5,0x25mm"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#9CA1AA]">
+                        Quantidade *
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={matForm.quantidade}
+                        onChange={(e) => setMatForm((f) => ({ ...f, quantidade: e.target.value }))}
+                        className={`${inputCls} tabular-nums`}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-medium text-[#9CA1AA]">
+                        Valor (R$) *
+                      </label>
+                      <input
+                        type="text"
+                        value={matForm.valor}
+                        onChange={(e) => setMatForm((f) => ({ ...f, valor: e.target.value }))}
+                        placeholder="Ex: 450,00"
+                        className={`${inputCls} tabular-nums`}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-medium text-[#9CA1AA]">
+                        Lote (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={matForm.lote}
+                        onChange={(e) => setMatForm((f) => ({ ...f, lote: e.target.value }))}
+                        placeholder="Ex: BGA026LH"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-medium text-[#9CA1AA]">
+                        Referência (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={matForm.referencia}
+                        onChange={(e) => setMatForm((f) => ({ ...f, referencia: e.target.value }))}
+                        placeholder="Ex: 0112208"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-medium text-[#9CA1AA]">
+                        Vencimento (opcional)
+                      </label>
+                      <input
+                        type="date"
+                        value={matForm.vencimento}
+                        onChange={(e) => setMatForm((f) => ({ ...f, vencimento: e.target.value }))}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                  {matError && (
+                    <p className="mt-2 text-xs text-rose-400">{matError}</p>
+                  )}
+                  <div className="mt-3 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nomeTrim = matForm.nome.trim();
+                        const qtdNum = Number(matForm.quantidade);
+                        const valNum = Number(matForm.valor.replace(/\./g, '').replace(',', '.'));
+                        if (!nomeTrim) {
+                          setMatError('Informe o nome do material.');
+                          return;
+                        }
+                        if (!Number.isFinite(qtdNum) || qtdNum <= 0) {
+                          setMatError('Informe uma quantidade válida.');
+                          return;
+                        }
+                        if (!Number.isFinite(valNum) || valNum <= 0) {
+                          setMatError('Informe um valor válido.');
+                          return;
+                        }
+                        setMatError(null);
+                        setMateriaisManuais((prev) => [
+                          ...prev,
+                          {
+                            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            nome: nomeTrim,
+                            quantidade: String(qtdNum),
+                            valor: valNum.toFixed(2),
+                            lote: matForm.lote.trim(),
+                            referencia: matForm.referencia.trim(),
+                            vencimento: matForm.vencimento.trim(),
+                          },
+                        ]);
+                        setMatForm({
+                          nome: '',
+                          quantidade: '1',
+                          valor: '',
+                          lote: '',
+                          referencia: '',
+                          vencimento: '',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#2A6F68] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#33827A]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Adicionar material
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {materiaisManuais.length > 0 && (
+                <ul className="mt-2.5 space-y-1.5">
+                  {materiaisManuais.map((m) => (
+                    <li
+                      key={m.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#25272B] bg-[#141517] px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-medium text-[#E6E7EA]">{m.nome}</span>
+                        <span className="ml-2 text-[#7CC4BA] tabular-nums">
+                          {m.quantidade}x · R$ {m.valor.replace('.', ',')}
+                        </span>
+                        {(m.lote || m.referencia || m.vencimento) && (
+                          <span className="ml-2 text-[#7C818B]">
+                            {[
+                              m.lote ? `Lote: ${m.lote}` : null,
+                              m.referencia ? `Ref: ${m.referencia}` : null,
+                              m.vencimento ? `Venc: ${m.vencimento}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMateriaisManuais((prev) => prev.filter((item) => item.id !== m.id))
+                        }
+                        aria-label={`Remover ${m.nome}`}
+                        className="rounded p-1 text-[#7C818B] hover:bg-[#23252A] hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         </section>

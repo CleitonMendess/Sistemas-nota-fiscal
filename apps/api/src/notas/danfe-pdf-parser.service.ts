@@ -422,6 +422,25 @@ export class DanfePdfParserService {
       const anvisa = anvisaMatch ? anvisaMatch[1] : undefined;
       clean = clean.replace(/\(Anvisa\s+\d{8,15}\)/gi, '').trim();
 
+      let valorUnitario: string | undefined;
+      let valorTotal: string | undefined;
+      let codigo: string | undefined;
+      const metaMatch = clean.match(/\[([^\]]+)\]/);
+      if (metaMatch) {
+        const meta = metaMatch[1];
+        clean = clean.replace(metaMatch[0], '').trim();
+        const vlrMatch = meta.match(/Vlr\s*:\s*([\d.,]+)/i);
+        if (vlrMatch) valorUnitario = this.parseBrMoney(vlrMatch[1]);
+        const refMatch = meta.match(/Ref\s*:\s*([^|]+)/i);
+        if (refMatch) codigo = refMatch[1].trim();
+        const extras: string[] = [];
+        const loteMatch = meta.match(/Lote\s*:\s*([^|]+)/i);
+        if (loteMatch) extras.push(`Lote: ${loteMatch[1].trim()}`);
+        const vencMatch = meta.match(/Venc\s*:\s*([^|]+)/i);
+        if (vencMatch) extras.push(`Vencimento: ${vencMatch[1].trim()}`);
+        if (extras.length > 0) clean = `${clean} (${extras.join(' · ')})`;
+      }
+
       let quantidade = 1;
       const qtyMatch = clean.match(/^(\d+(?:[.,]\d+)?)\s*(?:x|un|pç|pc|cx|kit)?\s+(.+)$/i);
       if (qtyMatch) {
@@ -432,12 +451,19 @@ export class DanfePdfParserService {
         }
       }
 
+      if (valorUnitario) {
+        valorTotal = (Number(valorUnitario) * quantidade).toFixed(2);
+      }
+
       const descricao = clean.charAt(0).toUpperCase() + clean.slice(1);
       return {
+        ...(codigo ? { codigo } : {}),
         descricao: descricao.slice(0, 180),
         ...(anvisa ? { anvisa } : {}),
         unidade: 'UN',
         quantidade,
+        ...(valorUnitario ? { valorUnitario } : {}),
+        ...(valorTotal ? { valorTotal } : {}),
       };
     });
   }
