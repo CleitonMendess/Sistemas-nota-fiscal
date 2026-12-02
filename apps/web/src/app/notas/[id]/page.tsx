@@ -72,6 +72,13 @@ interface HistoryEntry {
   usuario: { id: string; nome: string; perfil: string; isGestor?: boolean };
 }
 
+interface ObservacaoResumo {
+  id: string;
+  texto: string;
+  criadoEm: string;
+  autor: { id: string; nome: string; perfil: string };
+}
+
 const ACAO_LABELS: Record<string, string> = {
   NOTA_CRIADA: 'Nota registrada',
   NOTA_EDITADA: 'Dados atualizados',
@@ -86,6 +93,9 @@ export default function NotaDetailPage() {
 
   const [nota, setNota] = useState<NotaDetail | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [observacoes, setObservacoes] = useState<ObservacaoResumo[]>([]);
+  const [obsTexto, setObsTexto] = useState('');
+  const [sendingObs, setSendingObs] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
@@ -104,12 +114,14 @@ export default function NotaDetailPage() {
     setLoading(true);
     setNotFound(false);
     try {
-      const [n, h] = await Promise.all([
+      const [n, h, o] = await Promise.all([
         apiFetch<NotaDetail>(`/notas/${id}`),
         apiFetch<{ data: HistoryEntry[] }>(`/notas/${id}/historico`),
+        apiFetch<{ data: ObservacaoResumo[] }>(`/notas/${id}/observacoes`),
       ]);
       setNota(n);
       setHistory(h.data);
+      setObservacoes(o.data);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         setNotFound(true);
@@ -248,6 +260,32 @@ export default function NotaDetailPage() {
       });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const enviarObservacao = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nota || !obsTexto.trim()) return;
+    setSendingObs(true);
+    setFeedback(null);
+    try {
+      await apiFetch(`/notas/${nota.id}/observacoes`, {
+        method: 'POST',
+        body: { texto: obsTexto.trim() },
+      });
+      setObsTexto('');
+      const r = await apiFetch<{ data: ObservacaoResumo[] }>(
+        `/notas/${nota.id}/observacoes`,
+      );
+      setObservacoes(r.data);
+      setFeedback({ type: 'ok', msg: 'Observação adicionada.' });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        msg: err instanceof ApiError ? err.message : 'Erro ao enviar observação.',
+      });
+    } finally {
+      setSendingObs(false);
     }
   };
 
@@ -598,6 +636,62 @@ export default function NotaDetailPage() {
                     </div>
                   )}
                 </dl>
+              </div>
+
+              {/* Observações / Comentários */}
+              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
+                <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
+                  Observações
+                </h2>
+                {observacoes.length === 0 ? (
+                  <p className="text-xs text-[#7C818B]">Nenhuma observação registrada.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {observacoes.map((obs) => (
+                      <li
+                        key={obs.id}
+                        className="rounded-lg border border-[#25272B] bg-[#141517] px-3.5 py-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#E6E7EA]">
+                            {obs.autor.nome}
+                            <span className="ml-2 text-[10px] font-medium uppercase tracking-wide text-[#6E737D]">
+                              {obs.autor.perfil === 'ADMIN' ? 'Equipe OPME' : 'Fornecedor'}
+                            </span>
+                          </span>
+                          <span className="text-[10px] text-[#6E737D]">
+                            {new Date(obs.criadoEm).toLocaleString('pt-BR', {
+                              timeZone: 'America/Sao_Paulo',
+                            })}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 whitespace-pre-wrap text-sm text-[#D1D5DB]">
+                          {obs.texto}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <form onSubmit={enviarObservacao} className="mt-4 space-y-2">
+                  <textarea
+                    value={obsTexto}
+                    onChange={(e) => setObsTexto(e.target.value)}
+                    maxLength={1000}
+                    rows={3}
+                    placeholder="Adicionar observação para o setor OPME (opcional)"
+                    className="w-full rounded-lg border border-[#2A2C32] bg-[#131416] px-3 py-2 text-sm text-[#E6E7EA] placeholder-[#6E737D] focus:border-[#5EA89E] focus:outline-none"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={sendingObs || !obsTexto.trim()}
+                      className="rounded-lg bg-[#2A6F68] px-4 py-2 text-xs font-medium text-white hover:bg-[#33827A] disabled:opacity-60"
+                    >
+                      {sendingObs ? 'Enviando...' : 'Enviar'}
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>
 
