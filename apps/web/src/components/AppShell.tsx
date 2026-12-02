@@ -253,7 +253,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen bg-[#111214] text-[#E6E7EA]">
-      <aside className="hidden w-56 shrink-0 flex-col border-r border-[#25272B] bg-[#161719] lg:flex print:hidden">
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-[#25272B] bg-[#161719] lg:sticky lg:top-0 lg:flex lg:h-screen print:hidden">
         <div className="flex items-center justify-between gap-2.5 border-b border-[#25272B] px-3.5 py-3">
           <Link href={user.perfil === 'ADMIN' ? '/dashboard' : '/notas'} className="flex items-center">
             <LogoWordmark className="h-7 w-auto" />
@@ -269,7 +269,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
           )}
         </div>
 
-        <nav className="flex-1 space-y-0.5 p-2.5">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto p-2.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active =
