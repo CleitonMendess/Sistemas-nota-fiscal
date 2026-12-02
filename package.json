@@ -1,0 +1,24 @@
+{
+  "name": "opme-notas-fiscais",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "dev:api": "pnpm --filter @opme/api dev",
+    "dev:web": "pnpm --filter @opme/web dev",
+    "build": "pnpm --filter @opme/shared build && pnpm --filter @opme/api build && pnpm --filter @opme/web build",
+    "test": "pnpm --filter @opme/shared test && pnpm --filter @opme/api test",
+    "db:migrate": "pnpm --filter @opme/api db:migrate",
+    "db:seed": "pnpm --filter @opme/api db:seed",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma"
+    ]
+  }
+}

@@ -1,0 +1,1176 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma, StatusPagamento, TipoEmpresa } from '@prisma/client';
+import {
+  addDaysIso,
+  canTransitionStatus,
+  ConferirNotaInput,
+  CreateNotaInput,
+  createNotaSchema,
+  isValidCnpj,
+  ListNotasQuery,
+  Perfil,
+  ReenvioNotaInput,
+  StatusPagamento as SharedStatus,
+  todaySaoPaulo,
+  UpdateNotaInput,
+  UpdateNotaStatusInput,
+} from '@opme/shared';
+import { randomUUID } from 'crypto';
+import * as fs from 'fs/promises';
+import { AuthUser } from '../auth/auth.decorators';
+import { AuditService } from '../common/audit/audit.service';
+import { PhiCryptoService } from '../common/crypto/phi-crypto.service';
+import { AppException } from '../common/errors/app.exception';
+import { IdempotencyService } from '../common/idempotency/idempotency.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { DanfePdfParserService } from './danfe-pdf-parser.service';
+
+function toIsoDate(d: Date | null | undefined): string | null {
+  if (!d) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+function parseDateOnly(iso: string): Date {
+  return new Date(`${iso}T00:00:00.000Z`);
+}
+
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+const OPEN_STATUSES: StatusPagamento[] = [
+  StatusPagamento.PENDENTE,
+  StatusPagamento.APROVADA,
+  StatusPagamento.APRAZADA,
+  StatusPagamento.EM_ANALISE_GLOSA,
+];
+
+@Injectable()
+export class NotasService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly crypto: PhiCryptoService,
+    private readonly audit: AuditService,
+    private readonly idempotency: IdempotencyService,
+    private readonly pdfParser: DanfePdfParserService,
+  ) {}
+
+  async importPdf(
+    file: { buffer: Buffer; originalname: string; size: number },
+    options: { autoImport: boolean; fornecedorId?: string },
+    actor: AuthUser,
+    ip: string,
+  ) {
+    const extraction = await this.pdfParser.extractAndStore(file);
+
+    let resolvedFornecedorId =
+      actor.perfil === Perfil.FORNECEDOR ? actor.empresaId ?? undefined : options.fornecedorId;
+    let fornecedorAutoCadastrado = false;
+
+    // Se ADMIN importou PDF e não escolheu fornecedor manualmente, busca pelo CNPJ do emitente;
+    // se não existir ainda, cadastra o fornecedor automaticamente para agilizar o setor OPME!
+    if (
+      actor.perfil === Perfil.ADMIN &&
+      !resolvedFornecedorId &&
+      extraction.extracted.cnpjEmitente &&
+      isValidCnpj(extraction.extracted.cnpjEmitente)
+    ) {
+      const existing = await this.prisma.empresa.findUnique({
+        where: { cnpj: extraction.extracted.cnpjEmitente },
+      });
+      if (existing && existing.tipo === TipoEmpresa.FORNECEDOR && existing.statusAtivo) {
+        resolvedFornecedorId = existing.id;
+      } else if (!existing) {
+        const razaoSocial =
+          extraction.extracted.emitenteNome ||
+          `Fornecedor CNPJ ${extraction.extracted.cnpjEmitente}`;
+        const createdEmpresa = await this.prisma.$transaction(async (tx) => {
+          const emp = await tx.empresa.create({
+            data: {
+              razaoSocial,
+              cnpj: extraction.extracted.cnpjEmitente!,
+              tipo: TipoEmpresa.FORNECEDOR,
+              statusAtivo: true,
+            },
+          });
+          await this.audit.log(
+            {
+              usuarioId: actor.id,
+              empresaId: emp.id,
+              acao: 'EMPRESA_CRIADA',
+              entidade: 'Empresa',
+              entidadeId: emp.id,
+              detalhe: { tipo: TipoEmpresa.FORNECEDOR, origem: 'importacao_pdf' },
+              ip,
+            },
+            tx,
+          );
+          return emp;
+        });
+        resolvedFornecedorId = createdEmpresa.id;
+        fornecedorAutoCadastrado = true;
+      }
+    }
+
+    if (options.autoImport) {
+      const candidate = {
+        ...(actor.perfil === Perfil.ADMIN && resolvedFornecedorId
+          ? { fornecedorId: resolvedFornecedorId }
+          : {}),
+        hospitalLocal:
+          extraction.extracted.hospitalLocal || 'Hospital Rede Medical',
+        paciente: extraction.extracted.paciente,
+        atendimentoCodigo: extraction.extracted.atendimentoCodigo,
+        convenio: extraction.extracted.convenio,
+        numeroGuia: extraction.extracted.numeroGuia,
+        dataCirurgia: extraction.extracted.dataCirurgia,
+        cirurgiao: extraction.extracted.cirurgiao,
+        tipoNota: extraction.extracted.tipoNota,
+        serieNfe: extraction.extracted.serieNfe,
+        numeroNfe: extraction.extracted.numeroNfe,
+        chaveAcesso: extraction.extracted.chaveAcesso,
+        dataEmissao: extraction.extracted.dataEmissao,
+        valorTotal: extraction.extracted.valorTotal,
+        vencimento: extraction.extracted.vencimento,
+        mesReferencia: extraction.extracted.mesReferencia,
+        observacoes: extraction.extracted.observacoes,
+        pdfStorageKey: extraction.pdfStorageKey,
+        pdfOriginalName: extraction.pdfOriginalName,
+      };
+
+      const parsed = createNotaSchema.safeParse(candidate);
+      const canCreate =
+        parsed.success && (actor.perfil === Perfil.FORNECEDOR || Boolean(resolvedFornecedorId));
+
+      if (canCreate && parsed.success) {
+        const created = await this.create(parsed.data, actor, randomUUID(), ip);
+        return {
+          autoImported: true,
+          fornecedorAutoCadastrado,
+          nota: created.body,
+          resolvedFornecedorId: resolvedFornecedorId ?? null,
+          ...extraction,
+        };
+      }
+    }
+
+    return {
+      autoImported: false,
+      fornecedorAutoCadastrado,
+      nota: null,
+      resolvedFornecedorId: resolvedFornecedorId ?? null,
+      ...extraction,
+    };
+  }
+
+  async getPdfForDownload(id: string, actor: AuthUser) {
+    const nota = await this.prisma.notaFiscal.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        fornecedorId: true,
+        pdfStorageKey: true,
+        pdfOriginalName: true,
+      },
+    });
+
+    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+    if (!nota.pdfStorageKey) {
+      throw new AppException('PDF_NOT_FOUND', 'Esta nota não possui PDF anexado.', HttpStatus.NOT_FOUND);
+    }
+
+    const absPath = this.pdfParser.getPdfAbsolutePath(nota.pdfStorageKey);
+    try {
+      await fs.access(absPath);
+    } catch {
+      throw new AppException('PDF_NOT_FOUND', 'Arquivo PDF não encontrado no servidor.', HttpStatus.NOT_FOUND);
+    }
+
+    return {
+      absPath,
+      filename: nota.pdfOriginalName || `nfe-${nota.id}.pdf`,
+    };
+  }
+
+  async create(
+    input: CreateNotaInput,
+    actor: AuthUser,
+    idempotencyKeyHeader: string | undefined,
+    ip: string,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const chave = this.idempotency.validateKey(idempotencyKeyHeader);
+    const rota = 'POST /notas';
+    const requestHash = this.idempotency.hashBody(input);
+
+    const replay = await this.idempotency.findReplay(actor.id, rota, chave, requestHash);
+    if (replay) {
+      return { status: replay.status, body: replay.body as Record<string, unknown> };
+    }
+
+    let fornecedorId: string;
+    if (actor.perfil === Perfil.FORNECEDOR) {
+      if (!actor.empresaId) {
+        throw new AppException('FORBIDDEN', 'Usuário sem empresa vinculada.', HttpStatus.FORBIDDEN);
+      }
+      fornecedorId = actor.empresaId;
+    } else {
+      if (!input.fornecedorId) {
+        throw new AppException(
+          'VALIDATION_ERROR',
+          'Selecione a empresa fornecedora para registrar a nota.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          [
+            {
+              field: 'fornecedorId',
+              code: 'REQUIRED',
+              message: 'Fornecedor é obrigatório para registro pelo setor OPME.',
+            },
+          ],
+        );
+      }
+      fornecedorId = input.fornecedorId;
+    }
+
+    const empresa = await this.prisma.empresa.findUnique({ where: { id: fornecedorId } });
+    if (!empresa || empresa.tipo !== TipoEmpresa.FORNECEDOR) {
+      throw new AppException(
+        'INVALID_SUPPLIER',
+        'Fornecedor não encontrado ou inválido.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    if (!empresa.statusAtivo) {
+      throw new AppException(
+        'EMPRESA_INATIVA',
+        'Empresa inativa não pode emitir notas fiscais.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    const duplicate = await this.prisma.notaFiscal.findUnique({
+      where: {
+        fornecedorId_serieNfe_numeroNfe: {
+          fornecedorId,
+          serieNfe: input.serieNfe,
+          numeroNfe: input.numeroNfe,
+        },
+      },
+    });
+    if (duplicate) {
+      throw new AppException(
+        'NFE_DUPLICADA',
+        `NF-e série ${input.serieNfe} nº ${input.numeroNfe} já cadastrada para este fornecedor.`,
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    if (input.chaveAcesso) {
+      const dupChave = await this.prisma.notaFiscal.findUnique({
+        where: { chaveAcesso: input.chaveAcesso },
+      });
+      if (dupChave) {
+        throw new AppException(
+          'CHAVE_ACESSO_DUPLICADA',
+          'Chave de acesso da NF-e já cadastrada no sistema.',
+          HttpStatus.CONFLICT,
+        );
+      }
+    }
+
+    const responseBody = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.notaFiscal.create({
+        data: {
+          fornecedorId,
+          hospitalLocal: input.hospitalLocal,
+          paciente: input.paciente ? this.crypto.encrypt(input.paciente) : null,
+          atendimentoCodigo: input.atendimentoCodigo
+            ? this.crypto.encrypt(input.atendimentoCodigo)
+            : null,
+          convenio: input.convenio ?? null,
+          numeroGuia: input.numeroGuia ?? null,
+          dataCirurgia: input.dataCirurgia ? parseDateOnly(input.dataCirurgia) : null,
+          cirurgiao: input.cirurgiao ?? null,
+          tipoNota: input.tipoNota,
+          serieNfe: input.serieNfe,
+          numeroNfe: input.numeroNfe,
+          chaveAcesso: input.chaveAcesso ?? null,
+          dataEmissao: parseDateOnly(input.dataEmissao),
+          valorTotal: input.valorTotal,
+          vencimento: parseDateOnly(input.vencimento),
+          mesReferencia: input.mesReferencia,
+          observacoes: input.observacoes ?? null,
+          pdfStorageKey: input.pdfStorageKey ?? null,
+          pdfOriginalName: input.pdfOriginalName ?? null,
+          statusPagamento: StatusPagamento.PENDENTE,
+          versao: 1,
+        },
+      });
+
+      const body = {
+        id: created.id,
+        statusPagamento: created.statusPagamento,
+        versao: created.versao,
+        fornecedorId: created.fornecedorId,
+        criadoEm: created.criadoEm.toISOString(),
+      };
+
+      await this.audit.log(
+        {
+          usuarioId: actor.id,
+          empresaId: fornecedorId,
+          acao: 'NOTA_CRIADA',
+          entidade: 'NotaFiscal',
+          entidadeId: created.id,
+          detalhe: {
+            serieNfe: created.serieNfe,
+            numeroNfe: created.numeroNfe,
+            statusInicial: created.statusPagamento,
+            ...(created.pdfOriginalName ? { pdfOriginalName: created.pdfOriginalName } : {}),
+          },
+          ip,
+        },
+        tx,
+      );
+
+      await this.idempotency.save(
+        {
+          usuarioId: actor.id,
+          rota,
+          chave,
+          requestHash,
+          responseStatus: HttpStatus.CREATED,
+          responseJson: body,
+        },
+        tx,
+      );
+
+      return body;
+    });
+
+    return { status: HttpStatus.CREATED, body: responseBody };
+  }
+
+  async list(query: ListNotasQuery, actor: AuthUser) {
+    const where: Prisma.NotaFiscalWhereInput = {};
+
+    if (actor.perfil === Perfil.FORNECEDOR) {
+      where.fornecedorId = actor.empresaId!;
+    } else if (query.fornecedorId) {
+      where.fornecedorId = query.fornecedorId;
+    }
+
+    if (query.status) {
+      if (actor.perfil === Perfil.FORNECEDOR && query.status === StatusPagamento.APROVADA) {
+        where.statusPagamento = { in: [StatusPagamento.APROVADA, StatusPagamento.APRAZADA] };
+      } else if (actor.perfil === Perfil.FORNECEDOR && query.status === StatusPagamento.APRAZADA) {
+        where.statusPagamento = StatusPagamento.APROVADA;
+      } else {
+        where.statusPagamento = query.status;
+      }
+    }
+    if (query.mesReferencia) where.mesReferencia = query.mesReferencia;
+    if (query.tipo) where.tipoNota = query.tipo;
+    if (actor.perfil === Perfil.ADMIN) {
+      if (query.conferida === 'sim') where.conferidoPorId = { not: null };
+      if (query.conferida === 'nao') where.conferidoPorId = null;
+    }
+
+    if (query.dataEmissaoInicio || query.dataEmissaoFim) {
+      where.dataEmissao = {
+        ...(query.dataEmissaoInicio ? { gte: parseDateOnly(query.dataEmissaoInicio) } : {}),
+        ...(query.dataEmissaoFim ? { lte: parseDateOnly(query.dataEmissaoFim) } : {}),
+      };
+    }
+
+    if (query.dataCirurgiaInicio || query.dataCirurgiaFim) {
+      where.dataCirurgia = {
+        ...(query.dataCirurgiaInicio ? { gte: parseDateOnly(query.dataCirurgiaInicio) } : {}),
+        ...(query.dataCirurgiaFim ? { lte: parseDateOnly(query.dataCirurgiaFim) } : {}),
+      };
+    }
+
+    const hoje = todaySaoPaulo();
+    if (query.vencimentoStatus === 'VENCIDAS') {
+      where.statusPagamento = { in: OPEN_STATUSES };
+      where.vencimento = { lt: parseDateOnly(hoje) };
+    } else if (query.vencimentoStatus === 'VENCENDO_7D') {
+      where.statusPagamento = { in: OPEN_STATUSES };
+      where.vencimento = {
+        gte: parseDateOnly(hoje),
+        lte: parseDateOnly(addDaysIso(hoje, 7)),
+      };
+    }
+
+    if (query.busca) {
+      const term = query.busca.trim();
+      where.OR = [
+        { numeroNfe: { contains: term, mode: 'insensitive' } },
+        { chaveAcesso: { contains: term.replace(/\D/g, '') || term } },
+        { numeroGuia: { contains: term, mode: 'insensitive' } },
+        { convenio: { contains: term, mode: 'insensitive' } },
+        { cirurgiao: { contains: term, mode: 'insensitive' } },
+        { hospitalLocal: { contains: term, mode: 'insensitive' } },
+        { fornecedor: { razaoSocial: { contains: term, mode: 'insensitive' } } },
+      ];
+    }
+
+    const orderBy: Prisma.NotaFiscalOrderByWithRelationInput[] =
+      query.sortBy === 'dataCirurgia'
+        ? [
+            { dataCirurgia: { sort: query.order, nulls: 'last' } },
+            { dataEmissao: 'desc' },
+          ]
+        : [{ [query.sortBy]: query.order }];
+
+    const pacienteFilter = query.paciente ? normalizeSearch(query.paciente) : null;
+
+    const mapRow = (n: {
+      id: string;
+      serieNfe: string;
+      numeroNfe: string;
+      tipoNota: string;
+      fornecedor: { id: string; razaoSocial: string; cnpj: string };
+      hospitalLocal: string;
+      paciente: string | null;
+      convenio: string | null;
+      numeroGuia: string | null;
+      cirurgiao: string | null;
+      dataCirurgia: Date | null;
+      dataEmissao: Date;
+      valorTotal: Prisma.Decimal;
+      vencimento: Date;
+      mesReferencia: string;
+      statusPagamento: StatusPagamento;
+      dataPrevisaoPagamento: Date | null;
+      dataPagamento: Date | null;
+      pdfStorageKey: string | null;
+      conferidoPor: { id: string; nome: string } | null;
+      conferidoEm: Date | null;
+      versao: number;
+      criadoEm: Date;
+    }) => {
+      const vencIso = toIsoDate(n.vencimento)!;
+      const emAberto = OPEN_STATUSES.includes(n.statusPagamento);
+      const pacientePlain = n.paciente ? this.crypto.decrypt(n.paciente) : null;
+      const isFornecedor = actor.perfil === Perfil.FORNECEDOR;
+      // Aprazamento (selecionada p/ pagamento) e conferência interna são visíveis apenas para a equipe OPME (ADMIN)
+      const visibleStatus =
+        isFornecedor && n.statusPagamento === StatusPagamento.APRAZADA
+          ? StatusPagamento.APROVADA
+          : n.statusPagamento;
+      return {
+        id: n.id,
+        serieNfe: n.serieNfe,
+        numeroNfe: n.numeroNfe,
+        tipoNota: n.tipoNota,
+        fornecedor: n.fornecedor,
+        hospitalLocal: n.hospitalLocal,
+        paciente: pacientePlain,
+        convenio: n.convenio,
+        numeroGuia: n.numeroGuia,
+        cirurgiao: n.cirurgiao,
+        dataCirurgia: toIsoDate(n.dataCirurgia),
+        dataEmissao: toIsoDate(n.dataEmissao),
+        valorTotal: n.valorTotal.toFixed(2),
+        vencimento: vencIso,
+        vencida: emAberto && vencIso < hoje,
+        mesReferencia: n.mesReferencia,
+        statusPagamento: visibleStatus,
+        dataPrevisaoPagamento: isFornecedor ? null : toIsoDate(n.dataPrevisaoPagamento),
+        dataPagamento: toIsoDate(n.dataPagamento),
+        hasPdf: Boolean(n.pdfStorageKey),
+        conferidoPor: isFornecedor ? null : n.conferidoPor,
+        conferidoEm: isFornecedor ? null : n.conferidoEm ? n.conferidoEm.toISOString() : null,
+        versao: n.versao,
+        criadoEm: n.criadoEm.toISOString(),
+      };
+    };
+
+    const include = {
+      fornecedor: { select: { id: true, razaoSocial: true, cnpj: true } },
+      conferidoPor: { select: { id: true, nome: true } },
+    };
+
+    // Quando há filtro por nome do paciente (criptografado em repouso), descriptografa no escopo já filtrado pelo banco
+    if (pacienteFilter) {
+      const allRows = await this.prisma.notaFiscal.findMany({
+        where: { ...where, paciente: { not: null } },
+        orderBy,
+        include,
+      });
+      const mapped = allRows
+        .map(mapRow)
+        .filter((r) => r.paciente && normalizeSearch(r.paciente).includes(pacienteFilter));
+      const total = mapped.length;
+      const skip = (query.page - 1) * query.limit;
+      return {
+        data: mapped.slice(skip, skip + query.limit),
+        meta: {
+          page: query.page,
+          limit: query.limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / query.limit)),
+        },
+      };
+    }
+
+    const skip = (query.page - 1) * query.limit;
+    const [rows, total] = await Promise.all([
+      this.prisma.notaFiscal.findMany({
+        where,
+        orderBy,
+        skip,
+        take: query.limit,
+        include,
+      }),
+      this.prisma.notaFiscal.count({ where }),
+    ]);
+
+    return {
+      data: rows.map(mapRow),
+      meta: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / query.limit)),
+      },
+    };
+  }
+
+  async findById(id: string, actor: AuthUser, ip: string) {
+    const nota = await this.prisma.notaFiscal.findUnique({
+      where: { id },
+      include: {
+        fornecedor: { select: { id: true, razaoSocial: true, cnpj: true, statusAtivo: true } },
+        conferidoPor: { select: { id: true, nome: true } },
+      },
+    });
+
+    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    const paciente = nota.paciente ? this.crypto.decrypt(nota.paciente) : null;
+    const atendimentoCodigo = nota.atendimentoCodigo
+      ? this.crypto.decrypt(nota.atendimentoCodigo)
+      : null;
+
+    if (paciente || atendimentoCodigo) {
+      await this.audit.log({
+        usuarioId: actor.id,
+        empresaId: nota.fornecedorId,
+        acao: 'NOTA_SENSIVEL_ACESSADA',
+        entidade: 'NotaFiscal',
+        entidadeId: nota.id,
+        detalhe: {
+          camposSensiveisAcessados: [
+            ...(paciente ? ['paciente'] : []),
+            ...(atendimentoCodigo ? ['atendimentoCodigo'] : []),
+          ],
+        },
+        ip,
+      });
+    }
+
+    const hoje = todaySaoPaulo();
+    const vencIso = toIsoDate(nota.vencimento)!;
+    const emAberto = OPEN_STATUSES.includes(nota.statusPagamento);
+    const isFornecedor = actor.perfil === Perfil.FORNECEDOR;
+    const visibleStatus =
+      isFornecedor && nota.statusPagamento === StatusPagamento.APRAZADA
+        ? StatusPagamento.APROVADA
+        : nota.statusPagamento;
+
+    return {
+      id: nota.id,
+      fornecedorId: nota.fornecedorId,
+      fornecedor: nota.fornecedor,
+      hospitalLocal: nota.hospitalLocal,
+      paciente,
+      atendimentoCodigo,
+      convenio: nota.convenio,
+      numeroGuia: nota.numeroGuia,
+      dataCirurgia: toIsoDate(nota.dataCirurgia),
+      cirurgiao: nota.cirurgiao,
+      tipoNota: nota.tipoNota,
+      serieNfe: nota.serieNfe,
+      numeroNfe: nota.numeroNfe,
+      chaveAcesso: nota.chaveAcesso,
+      dataEmissao: toIsoDate(nota.dataEmissao),
+      valorTotal: nota.valorTotal.toFixed(2),
+      vencimento: vencIso,
+      vencida: emAberto && vencIso < hoje,
+      mesReferencia: nota.mesReferencia,
+      statusPagamento: visibleStatus,
+      motivoRejeicao: nota.motivoRejeicao,
+      motivoGlosa: nota.motivoGlosa,
+      dataPrevisaoPagamento: isFornecedor ? null : toIsoDate(nota.dataPrevisaoPagamento),
+      dataPagamento: toIsoDate(nota.dataPagamento),
+      observacoes: nota.observacoes,
+      hasPdf: Boolean(nota.pdfStorageKey),
+      pdfOriginalName: nota.pdfOriginalName,
+      conferidoPor: isFornecedor ? null : nota.conferidoPor,
+      conferidoEm: isFornecedor ? null : nota.conferidoEm ? nota.conferidoEm.toISOString() : null,
+      conferidoObservacao: isFornecedor ? null : nota.conferidoObservacao,
+      versao: nota.versao,
+      criadoEm: nota.criadoEm.toISOString(),
+      atualizadoEm: nota.atualizadoEm.toISOString(),
+    };
+  }
+
+  async getHistory(id: string, actor: AuthUser) {
+    const nota = await this.prisma.notaFiscal.findUnique({
+      where: { id },
+      select: { id: true, fornecedorId: true },
+    });
+
+    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    const entries = await this.prisma.auditoria.findMany({
+      where: {
+        entidade: 'NotaFiscal',
+        entidadeId: id,
+        acao: {
+          notIn:
+            actor.perfil === Perfil.FORNECEDOR
+              ? ['NOTA_SENSIVEL_ACESSADA', 'NOTA_CONFERIDA_GESTOR']
+              : ['NOTA_SENSIVEL_ACESSADA'],
+        },
+      },
+      orderBy: { criadoEm: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        acao: true,
+        detalhe: true,
+        criadoEm: true,
+        usuario: { select: { id: true, nome: true, perfil: true, isGestor: true } },
+      },
+    });
+
+    // Oculta eventos internos de "selecionada para pagamento" (APRAZADA) para o fornecedor
+    const filtered =
+      actor.perfil === Perfil.FORNECEDOR
+        ? entries.filter((e) => {
+            const det = e.detalhe as Record<string, unknown> | null;
+            return det?.para !== StatusPagamento.APRAZADA;
+          })
+        : entries;
+
+    return { data: filtered };
+  }
+
+  async update(
+    id: string,
+    input: UpdateNotaInput,
+    expectedVersion: number,
+    actor: AuthUser,
+    ip: string,
+  ) {
+    const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
+    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    if (nota.statusPagamento === StatusPagamento.PAGA) {
+      throw new AppException(
+        'NOTA_PAGA_IMUTAVEL',
+        'Nota paga é imutável e não pode ser editada.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    if (nota.statusPagamento !== StatusPagamento.PENDENTE) {
+      throw new AppException(
+        'NOTA_EDITAVEL_SOMENTE_PENDENTE',
+        'Apenas notas com status PENDENTE podem ser editadas diretamente.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const mergedEmissao = input.dataEmissao ?? toIsoDate(nota.dataEmissao)!;
+    const mergedVencimento = input.vencimento ?? toIsoDate(nota.vencimento)!;
+    if (mergedVencimento < mergedEmissao) {
+      throw new AppException(
+        'VALIDATION_ERROR',
+        'Data de vencimento deve ser igual ou posterior à data de emissão.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        [
+          {
+            field: 'vencimento',
+            code: 'DATE_RANGE',
+            message: 'Vencimento não pode ser anterior à emissão.',
+          },
+        ],
+      );
+    }
+
+    const camposAlterados = Object.keys(input);
+    const dataUpdate: Prisma.NotaFiscalUpdateManyMutationInput = {
+      versao: { increment: 1 },
+    };
+
+    if (input.hospitalLocal !== undefined) dataUpdate.hospitalLocal = input.hospitalLocal;
+    if (input.paciente !== undefined) {
+      dataUpdate.paciente = input.paciente ? this.crypto.encrypt(input.paciente) : null;
+    }
+    if (input.atendimentoCodigo !== undefined) {
+      dataUpdate.atendimentoCodigo = input.atendimentoCodigo
+        ? this.crypto.encrypt(input.atendimentoCodigo)
+        : null;
+    }
+    if (input.convenio !== undefined) dataUpdate.convenio = input.convenio ?? null;
+    if (input.numeroGuia !== undefined) dataUpdate.numeroGuia = input.numeroGuia ?? null;
+    if (input.dataCirurgia !== undefined) {
+      dataUpdate.dataCirurgia = input.dataCirurgia ? parseDateOnly(input.dataCirurgia) : null;
+    }
+    if (input.cirurgiao !== undefined) dataUpdate.cirurgiao = input.cirurgiao ?? null;
+    if (input.tipoNota !== undefined) dataUpdate.tipoNota = input.tipoNota;
+    if (input.serieNfe !== undefined) dataUpdate.serieNfe = input.serieNfe;
+    if (input.numeroNfe !== undefined) dataUpdate.numeroNfe = input.numeroNfe;
+    if (input.chaveAcesso !== undefined) dataUpdate.chaveAcesso = input.chaveAcesso ?? null;
+    if (input.dataEmissao !== undefined) dataUpdate.dataEmissao = parseDateOnly(input.dataEmissao);
+    if (input.valorTotal !== undefined) dataUpdate.valorTotal = input.valorTotal;
+    if (input.vencimento !== undefined) dataUpdate.vencimento = parseDateOnly(input.vencimento);
+    if (input.mesReferencia !== undefined) dataUpdate.mesReferencia = input.mesReferencia;
+    if (input.observacoes !== undefined) dataUpdate.observacoes = input.observacoes ?? null;
+
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.notaFiscal.updateMany({
+        where: {
+          id,
+          statusPagamento: StatusPagamento.PENDENTE,
+          versao: expectedVersion,
+        },
+        data: dataUpdate,
+      });
+
+      if (result.count === 0) {
+        throw new AppException(
+          'VERSION_CONFLICT',
+          'A nota foi alterada por outro usuário. Recarregue e tente novamente.',
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const nextVersion = expectedVersion + 1;
+      await this.audit.log(
+        {
+          usuarioId: actor.id,
+          empresaId: nota.fornecedorId,
+          acao: 'NOTA_EDITADA',
+          entidade: 'NotaFiscal',
+          entidadeId: id,
+          detalhe: { camposAlterados, versao: nextVersion },
+          ip,
+        },
+        tx,
+      );
+
+      return { id, statusPagamento: StatusPagamento.PENDENTE, versao: nextVersion };
+    });
+  }
+
+  async reenvio(
+    id: string,
+    input: ReenvioNotaInput,
+    expectedVersion: number,
+    actor: AuthUser,
+    idempotencyKeyHeader: string | undefined,
+    ip: string,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const chave = this.idempotency.validateKey(idempotencyKeyHeader);
+    const rota = `POST /notas/${id}/reenvio`;
+    const requestHash = this.idempotency.hashBody({ expectedVersion, ...input });
+
+    const replay = await this.idempotency.findReplay(actor.id, rota, chave, requestHash);
+    if (replay) {
+      return { status: replay.status, body: replay.body as Record<string, unknown> };
+    }
+
+    const nota = await this.prisma.notaFiscal.findUnique({
+      where: { id },
+      include: { fornecedor: true },
+    });
+
+    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    if (!nota.fornecedor.statusAtivo) {
+      throw new AppException(
+        'EMPRESA_INATIVA',
+        'Empresa inativa não pode reenviar notas fiscais.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    if (nota.statusPagamento !== StatusPagamento.REJEITADA) {
+      throw new AppException(
+        'TRANSICAO_INVALIDA',
+        'Apenas notas REJEITADAS podem ser reenviadas.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const currentPlain: Record<string, string | null> = {
+      hospitalLocal: nota.hospitalLocal,
+      paciente: nota.paciente ? this.crypto.decrypt(nota.paciente) : null,
+      atendimentoCodigo: nota.atendimentoCodigo ? this.crypto.decrypt(nota.atendimentoCodigo) : null,
+      convenio: nota.convenio ?? null,
+      numeroGuia: nota.numeroGuia ?? null,
+      dataCirurgia: toIsoDate(nota.dataCirurgia),
+      cirurgiao: nota.cirurgiao ?? null,
+      tipoNota: nota.tipoNota,
+      serieNfe: nota.serieNfe,
+      numeroNfe: nota.numeroNfe,
+      chaveAcesso: nota.chaveAcesso ?? null,
+      dataEmissao: toIsoDate(nota.dataEmissao),
+      valorTotal: nota.valorTotal.toFixed(2),
+      vencimento: toIsoDate(nota.vencimento),
+      mesReferencia: nota.mesReferencia,
+      observacoes: nota.observacoes ?? null,
+    };
+
+    const incomingPlain: Record<string, string | null> = {
+      hospitalLocal: input.hospitalLocal,
+      paciente: input.paciente ?? null,
+      atendimentoCodigo: input.atendimentoCodigo ?? null,
+      convenio: input.convenio ?? null,
+      numeroGuia: input.numeroGuia ?? null,
+      dataCirurgia: input.dataCirurgia ?? null,
+      cirurgiao: input.cirurgiao ?? null,
+      tipoNota: input.tipoNota,
+      serieNfe: input.serieNfe,
+      numeroNfe: input.numeroNfe,
+      chaveAcesso: input.chaveAcesso ?? null,
+      dataEmissao: input.dataEmissao,
+      valorTotal: input.valorTotal,
+      vencimento: input.vencimento,
+      mesReferencia: input.mesReferencia,
+      observacoes: input.observacoes ?? null,
+    };
+
+    const camposAlterados = Object.keys(currentPlain).filter(
+      (k) => currentPlain[k] !== incomingPlain[k],
+    );
+
+    if (camposAlterados.length === 0) {
+      throw new AppException(
+        'NO_CHANGES',
+        'Corrija ao menos um campo antes de reenviar a nota rejeitada.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    const motivoAnterior = nota.motivoRejeicao;
+
+    const body = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.notaFiscal.updateMany({
+        where: {
+          id,
+          statusPagamento: StatusPagamento.REJEITADA,
+          versao: expectedVersion,
+        },
+        data: {
+          hospitalLocal: input.hospitalLocal,
+          paciente: input.paciente ? this.crypto.encrypt(input.paciente) : null,
+          atendimentoCodigo: input.atendimentoCodigo
+            ? this.crypto.encrypt(input.atendimentoCodigo)
+            : null,
+          convenio: input.convenio ?? null,
+          numeroGuia: input.numeroGuia ?? null,
+          dataCirurgia: input.dataCirurgia ? parseDateOnly(input.dataCirurgia) : null,
+          cirurgiao: input.cirurgiao ?? null,
+          tipoNota: input.tipoNota,
+          serieNfe: input.serieNfe,
+          numeroNfe: input.numeroNfe,
+          chaveAcesso: input.chaveAcesso ?? null,
+          dataEmissao: parseDateOnly(input.dataEmissao),
+          valorTotal: input.valorTotal,
+          vencimento: parseDateOnly(input.vencimento),
+          mesReferencia: input.mesReferencia,
+          observacoes: input.observacoes ?? null,
+          statusPagamento: StatusPagamento.PENDENTE,
+          motivoRejeicao: null,
+          conferidoPorId: null,
+          conferidoEm: null,
+          conferidoObservacao: null,
+          versao: { increment: 1 },
+        },
+      });
+
+      if (updated.count === 0) {
+        throw new AppException(
+          'VERSION_CONFLICT',
+          'A nota foi alterada por outro usuário. Recarregue e tente novamente.',
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const nextVersion = expectedVersion + 1;
+      const resBody = {
+        id,
+        statusPagamento: StatusPagamento.PENDENTE,
+        versao: nextVersion,
+      };
+
+      await this.audit.log(
+        {
+          usuarioId: actor.id,
+          empresaId: nota.fornecedorId,
+          acao: 'NOTA_REENVIADA',
+          entidade: 'NotaFiscal',
+          entidadeId: id,
+          detalhe: {
+            de: StatusPagamento.REJEITADA,
+            para: StatusPagamento.PENDENTE,
+            motivoAnterior,
+            camposAlterados,
+            versao: nextVersion,
+          },
+          ip,
+        },
+        tx,
+      );
+
+      await this.idempotency.save(
+        {
+          usuarioId: actor.id,
+          rota,
+          chave,
+          requestHash,
+          responseStatus: HttpStatus.OK,
+          responseJson: resBody,
+        },
+        tx,
+      );
+
+      return resBody;
+    });
+
+    return { status: HttpStatus.OK, body };
+  }
+
+  async updateStatus(
+    id: string,
+    input: UpdateNotaStatusInput,
+    expectedVersion: number,
+    actor: AuthUser,
+    idempotencyKeyHeader: string | undefined,
+    ip: string,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const chave = this.idempotency.validateKey(idempotencyKeyHeader);
+    const rota = `PATCH /notas/${id}/status`;
+    const requestHash = this.idempotency.hashBody({ expectedVersion, ...input });
+
+    const replay = await this.idempotency.findReplay(actor.id, rota, chave, requestHash);
+    if (replay) {
+      return { status: replay.status, body: replay.body as Record<string, unknown> };
+    }
+
+    const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
+    if (!nota) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    const transition = canTransitionStatus(
+      nota.statusPagamento as SharedStatus,
+      input.status as SharedStatus,
+      actor.perfil,
+      false,
+    );
+
+    if (!transition.allowed) {
+      const httpStatus =
+        transition.code === 'FORBIDDEN' ? HttpStatus.FORBIDDEN : HttpStatus.CONFLICT;
+      throw new AppException(transition.code || 'TRANSICAO_INVALIDA', transition.reason!, httpStatus);
+    }
+
+    if (input.status === StatusPagamento.PAGA && input.dataPagamento) {
+      const emissaoIso = toIsoDate(nota.dataEmissao)!;
+      if (input.dataPagamento < emissaoIso) {
+        throw new AppException(
+          'VALIDATION_ERROR',
+          'Data de pagamento não pode ser anterior à data de emissão da nota.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          [
+            {
+              field: 'dataPagamento',
+              code: 'DATE_RANGE',
+              message: 'Data de pagamento deve ser igual ou posterior à data de emissão.',
+            },
+          ],
+        );
+      }
+    }
+
+    const body = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.notaFiscal.updateMany({
+        where: {
+          id,
+          statusPagamento: nota.statusPagamento,
+          versao: expectedVersion,
+        },
+        data: {
+          statusPagamento: input.status,
+          motivoRejeicao: input.status === StatusPagamento.REJEITADA ? input.motivo! : null,
+          motivoGlosa: input.status === StatusPagamento.EM_ANALISE_GLOSA ? input.motivo! : null,
+          dataPrevisaoPagamento:
+            input.status === StatusPagamento.APRAZADA && input.dataPrevisaoPagamento
+              ? parseDateOnly(input.dataPrevisaoPagamento)
+              : null,
+          dataPagamento:
+            input.status === StatusPagamento.PAGA && input.dataPagamento
+              ? parseDateOnly(input.dataPagamento)
+              : null,
+          conferidoPorId: null,
+          conferidoEm: null,
+          conferidoObservacao: null,
+          versao: { increment: 1 },
+        },
+      });
+
+      if (updated.count === 0) {
+        throw new AppException(
+          'VERSION_CONFLICT',
+          'A nota foi alterada por outro usuário. Recarregue e tente novamente.',
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const nextVersion = expectedVersion + 1;
+      const resBody: Record<string, unknown> = {
+        id,
+        statusPagamento: input.status,
+        versao: nextVersion,
+        ...(input.dataPagamento ? { dataPagamento: input.dataPagamento } : {}),
+        ...(input.dataPrevisaoPagamento
+          ? { dataPrevisaoPagamento: input.dataPrevisaoPagamento }
+          : {}),
+      };
+
+      await this.audit.log(
+        {
+          usuarioId: actor.id,
+          empresaId: nota.fornecedorId,
+          acao: 'STATUS_ALTERADO',
+          entidade: 'NotaFiscal',
+          entidadeId: id,
+          detalhe: {
+            de: nota.statusPagamento,
+            para: input.status,
+            ...(input.status === StatusPagamento.REJEITADA && input.motivo
+              ? { motivoRejeicao: input.motivo }
+              : {}),
+            ...(input.status === StatusPagamento.EM_ANALISE_GLOSA && input.motivo
+              ? { motivoGlosa: input.motivo }
+              : {}),
+            ...(input.dataPrevisaoPagamento
+              ? { dataPrevisaoPagamento: input.dataPrevisaoPagamento }
+              : {}),
+            ...(input.dataPagamento ? { dataPagamento: input.dataPagamento } : {}),
+            versao: nextVersion,
+          },
+          ip,
+        },
+        tx,
+      );
+
+      await this.idempotency.save(
+        {
+          usuarioId: actor.id,
+          rota,
+          chave,
+          requestHash,
+          responseStatus: HttpStatus.OK,
+          responseJson: resBody,
+        },
+        tx,
+      );
+
+      return resBody;
+    });
+
+    return { status: HttpStatus.OK, body };
+  }
+
+  async conferirGestor(
+    id: string,
+    input: ConferirNotaInput,
+    actor: AuthUser,
+    ip: string,
+  ) {
+    if (actor.perfil !== Perfil.ADMIN || !actor.isGestor) {
+      throw new AppException(
+        'GESTOR_REQUIRED',
+        'Apenas contas de Administrador Gestor OPME podem registrar a conferência final.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
+    if (!nota) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    const conferiveis: StatusPagamento[] = [
+      StatusPagamento.APROVADA,
+      StatusPagamento.APRAZADA,
+      StatusPagamento.EM_ANALISE_GLOSA,
+      StatusPagamento.PAGA,
+    ];
+    if (!conferiveis.includes(nota.statusPagamento)) {
+      throw new AppException(
+        'STATUS_NAO_CONFERIVEL',
+        'Somente notas Aprovadas, Aprazadas, Em Análise de Glosa ou Pagas podem receber conferência final do gestor.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.notaFiscal.update({
+        where: { id },
+        data: {
+          conferidoPorId: actor.id,
+          conferidoEm: now,
+          conferidoObservacao: input.observacao ?? null,
+        },
+        select: {
+          id: true,
+          statusPagamento: true,
+          conferidoEm: true,
+          conferidoObservacao: true,
+          conferidoPor: { select: { id: true, nome: true } },
+        },
+      });
+
+      await this.audit.log(
+        {
+          usuarioId: actor.id,
+          empresaId: nota.fornecedorId,
+          acao: 'NOTA_CONFERIDA_GESTOR',
+          entidade: 'NotaFiscal',
+          entidadeId: id,
+          detalhe: {
+            para: nota.statusPagamento,
+            ...(input.observacao ? { conferidoObservacao: input.observacao } : {}),
+          },
+          ip,
+        },
+        tx,
+      );
+
+      return updated;
+    });
+  }
+}

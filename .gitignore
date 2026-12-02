@@ -1,0 +1,16 @@
+node_modules/
+.pnpm-store/
+dist/
+.next/
+out/
+coverage/
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+uploads/
+apps/api/storage/
+*:Zone.Identifier
+V360_*.pdf
+OPME XML*.html

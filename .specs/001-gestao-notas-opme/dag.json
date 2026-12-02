@@ -1,0 +1,449 @@
+{
+  "slug": "001-gestao-notas-opme",
+  "title": "Gestão de Notas Fiscais OPME — Fase 1",
+  "stack": ["backend", "frontend", "infra", "docs"],
+  "spec_path": ".specs/001-gestao-notas-opme/SPEC.md",
+  "test_commands": [
+    "pnpm lint",
+    "pnpm typecheck",
+    "pnpm -r test -- --run",
+    "pnpm -r test:integration",
+    "pnpm --filter api test:e2e",
+    "python3 ~/.agents/skills/spec-driven-development/scripts/sdd_gate.py .specs/001-gestao-notas-opme",
+    "python3 ~/.agents/skills/lgpd-privacy-compliance/scripts/lgpd_sec_scan.py"
+  ],
+  "tasks": [
+    {
+      "id": "T-001",
+      "agent": "06-devops-vps-git",
+      "phase": "build",
+      "summary": "Inicializar monorepo pnpm (apps/api, apps/web, packages/shared) com TypeScript strict, ESLint, Prettier, .gitignore e .env.example",
+      "depends_on": [],
+      "owned_files": ["pnpm-workspace.yaml", "package.json", "tsconfig.base.json", ".prettierrc", "eslint.config.mjs", ".gitignore", ".env.example"],
+      "acceptance_refs": ["AC-01"]
+    },
+    {
+      "id": "T-002",
+      "agent": "06-devops-vps-git",
+      "phase": "build",
+      "summary": "Criar docker-compose.yml com PostgreSQL 16, API e Web; healthcheck",
+      "depends_on": ["T-001"],
+      "owned_files": ["docker-compose.yml"],
+      "acceptance_refs": ["AC-40"]
+    },
+    {
+      "id": "T-003",
+      "agent": "06-devops-vps-git",
+      "phase": "build",
+      "summary": "Configurar Prisma em apps/api: cliente, DATABASE_URL, scripts migrate/studio/deploy",
+      "depends_on": ["T-002"],
+      "owned_files": ["apps/api/prisma/schema.prisma", "apps/api/src/prisma/prisma.module.ts", "apps/api/src/prisma/prisma.service.ts", "apps/api/package.json"],
+      "acceptance_refs": ["AC-40"]
+    },
+    {
+      "id": "T-004",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar exceção HTTP padrão e utilitário de erro {code,message,fields}",
+      "depends_on": ["T-001"],
+      "owned_files": ["apps/api/src/common/errors.ts", "apps/api/src/common/http-exception.filter.ts", "apps/api/test/common/errors.spec.ts"],
+      "acceptance_refs": ["AC-16"]
+    },
+    {
+      "id": "T-005",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar GET /api/v1/health com checagem de banco",
+      "depends_on": ["T-004", "T-003"],
+      "owned_files": ["apps/api/src/health/health.controller.ts", "apps/api/src/health/health.module.ts", "apps/api/test/health/health.spec.ts"],
+      "acceptance_refs": ["AC-40"]
+    },
+    {
+      "id": "T-010",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Criar schema Prisma completo (Empresa, Usuario, NotaFiscal, Auditoria, SessaoAutenticacao, IdempotenciaRegistro), migração inicial com CHECKs e índices parciais (single hospital, NOT NULL condicionais)",
+      "depends_on": ["T-003"],
+      "owned_files": ["apps/api/prisma/schema.prisma", "apps/api/prisma/migrations/0001_init/migration.sql", "apps/api/src/prisma/seed.ts", "apps/api/test/prisma/schema.spec.ts"],
+      "acceptance_refs": ["AC-40", "AC-35"]
+    },
+    {
+      "id": "T-011",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar em packages/shared os validadores CNPJ (dígitos verificadores), CNPJ/email/telefone não se aplica; normalização de CNPJ e e-mail",
+      "depends_on": ["T-010"],
+      "owned_files": ["packages/shared/src/validators/cnpj.ts", "packages/shared/src/validators/normalize.ts", "packages/shared/src/validators/email.ts", "packages/shared/test/validators.spec.ts", "packages/shared/package.json"],
+      "acceptance_refs": ["AC-09", "AC-14"]
+    },
+    {
+      "id": "T-012",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar POST /api/v1/auth/login (bcrypt cost 10+, JWT HS256 15min, cookie refresh httpOnly, auditoria LOGIN, rate limit 5/min por IP+e-mail com Retry-After)",
+      "depends_on": ["T-011", "T-010"],
+      "owned_files": ["apps/api/src/auth/auth.module.ts", "apps/api/src/auth/auth.controller.ts", "apps/api/src/auth/auth.service.ts", "apps/api/src/auth/dto/login.dto.ts", "apps/api/src/auth/jwt.strategy.ts", "apps/api/src/auth/refresh.service.ts", "apps/api/src/auth/rate-limit.guard.ts", "apps/api/src/auth/cookie.ts", "apps/api/src/auth/token.ts", "apps/api/test/auth/login.spec.ts", "apps/api/test/auth/rate-limit.spec.ts"],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T-013",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar JwtAuthGuard com revalidação de ativo (usuário e empresa) por request, RolesGuard e decorator @Roles; logout",
+      "depends_on": ["T-012"],
+      "owned_files": ["apps/api/src/auth/jwt-auth.guard.ts", "apps/api/src/auth/roles.guard.ts", "apps/api/src/auth/roles.decorator.ts", "apps/api/src/auth/auth-refresh.controller.ts", "apps/api/src/auth/auth-refresh.service.ts", "apps/api/test/auth/refresh.spec.ts", "apps/api/test/auth/logout.spec.ts", "apps/api/test/auth/revogacao.spec.ts"],
+      "acceptance_refs": ["AC-05", "AC-06", "AC-07", "AC-03"]
+    },
+    {
+      "id": "T-014",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Validar CTs de login (válido, senha errada, inativo, token expirado, 429) contra AC-01..AC-04",
+      "depends_on": ["T-012"],
+      "owned_files": ["apps/api/test/auth/acceptance.test.ts"],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T-015",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar rotação de refresh (nova linha mesma família, reuso revoga família) e job de limpeza de sessões expiradas",
+      "depends_on": ["T-013"],
+      "owned_files": ["apps/api/src/auth/refresh-rotation.service.ts", "apps/api/src/auth/refresh.guard.ts", "apps/api/src/jobs/sessao-limpeza.job.ts", "apps/api/test/auth/refresh-rotation.spec.ts"],
+      "acceptance_refs": ["AC-05", "AC-06"]
+    },
+    {
+      "id": "T-020",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar EmpresasModule: listagem paginada com filtros, POST /empresas (CNPJ, single hospital), PATCH status com auditoria e bloqueios",
+      "depends_on": ["T-013", "T-011", "T-010"],
+      "owned_files": ["apps/api/src/empresas/empresas.module.ts", "apps/api/src/empresas/empresas.controller.ts", "apps/api/src/empresas/empresas.service.ts", "apps/api/src/empresas/dto/empresa.dto.ts", "apps/api/test/empresas/crud.spec.ts"],
+      "acceptance_refs": ["AC-08", "AC-09", "AC-10"]
+    },
+    {
+      "id": "T-021",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar PATCH /empresas/:id/status com auditoria EMPRESA_INATIVADA/ATIVADA, bloqueio de inativar hospital, e revogação das famílias de refresh dos usuários da empresa",
+      "depends_on": ["T-020"],
+      "owned_files": ["apps/api/src/empresas/empresas-status.service.ts", "apps/api/src/empresas/dto/status.dto.ts", "apps/api/test/empresas/inativacao.spec.ts"],
+      "acceptance_refs": ["AC-11", "AC-12"]
+    },
+    {
+      "id": "T-022",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar bloqueio de empresa inativa no login/refresh e na criação/reenvio de notas (422 'Empresa inativa não pode emitir notas.')",
+      "depends_on": ["T-021"],
+      "owned_files": ["apps/api/src/empresas/empresa-inativa.guard.ts", "apps/api/src/empresas/empresa-inativa.policy.ts", "apps/api/test/empresas/empresa-inativa.spec.ts"],
+      "acceptance_refs": ["AC-03", "AC-19", "AC-11"]
+    },
+    {
+      "id": "T-023",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar UsuariosModule: listagem, POST /usuarios (e-mail único normalizado, senha 8-72, vínculo papel-empresa), PATCH status com auditoria",
+      "depends_on": ["T-020", "T-011"],
+      "owned_files": ["apps/api/src/usuarios/usuarios.module.ts", "apps/api/src/usuarios/usuarios.controller.ts", "apps/api/src/usuarios/usuarios.service.ts", "apps/api/src/usuarios/dto/usuario.dto.ts", "apps/api/test/usuarios/crud.spec.ts"],
+      "acceptance_refs": ["AC-13", "AC-14"]
+    },
+    {
+      "id": "T-024",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Validar CTs de duplicidade de CNPJ/e-mail e 403 do FORNECEDOR em rotas admin",
+      "depends_on": ["T-023"],
+      "owned_files": ["apps/api/test/usuarios/acceptance.test.ts", "apps/api/test/empresas/acceptance.test.ts"],
+      "acceptance_refs": ["AC-09", "AC-14", "AC-08"]
+    },
+    {
+      "id": "T-025",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar invariantes de sessão: inativação de usuário revoga famílias; nunca inativar a si próprio ou o último ADMIN ativo",
+      "depends_on": ["T-024", "T-021"],
+      "owned_files": ["apps/api/src/usuarios/usuarios-status.policy.ts", "apps/api/src/usuarios/usuarios-status.controller.ts", "apps/api/test/usuarios/inativacao.spec.ts"],
+      "acceptance_refs": ["AC-12", "AC-03"]
+    },
+    {
+      "id": "T-026",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Validar CTs de usuários: criar FORNECEDOR vinculado a empresa, e-mail duplicado, inativar com sessão ativa, senha curta, self/last admin",
+      "depends_on": ["T-025"],
+      "owned_files": ["apps/api/test/usuarios/acceptance-usuarios.test.ts"],
+      "acceptance_refs": ["AC-13", "AC-14", "AC-12"]
+    },
+    {
+      "id": "T-027",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar persistência e policy de Idempotency-Key em mutações críticas (POST /notas, reenvio, status) com reuso de resposta e 409 em chave reutilizada",
+      "depends_on": ["T-025"],
+      "owned_files": ["apps/api/src/idempotencia/idempotencia.module.ts", "apps/api/src/idempotencia/idempotencia.service.ts", "apps/api/src/idempotencia/idempotencia.interceptor.ts", "apps/api/test/idempotencia/idempotencia.spec.ts"],
+      "acceptance_refs": ["AC-20", "EC-02"]
+    },
+    {
+      "id": "T-028",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Validar cenários de retry e reuso de chave de idempotência",
+      "depends_on": ["T-027"],
+      "owned_files": ["apps/api/test/idempotencia/acceptance.test.ts"],
+      "acceptance_refs": ["AC-20"]
+    },
+    {
+      "id": "T-030",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar POST /notas: empresa do token, empresa ativa e tipo FORNECEDOR, validações INV-06/07/08, criar PENDENTE versao 1, auditoria NOTA_CRIADA, idempotência",
+      "depends_on": ["T-013", "T-022", "T-039", "T-027"],
+      "owned_files": ["apps/api/src/notas/notas.module.ts", "apps/api/src/notas/notas.controller.ts", "apps/api/src/notas/notas.service.ts", "apps/api/src/notas/dto/nota.dto.ts", "apps/api/test/notas/create.spec.ts"],
+      "acceptance_refs": ["AC-15", "AC-16", "AC-17", "AC-18", "AC-19"]
+    },
+    {
+      "id": "T-031",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar máquina de estados com PATCH /notas/:id/status: transições, 409, dataPagamento, motivo, versao e auditoria na mesma transação",
+      "depends_on": ["T-030", "T-032"],
+      "owned_files": ["apps/api/src/notas/notas-status.service.ts", "apps/api/src/notas/machine/machine.ts", "apps/api/src/notas/dto/status.dto.ts", "apps/api/src/notas/transacao.ts", "apps/api/test/notas/status.spec.ts"],
+      "acceptance_refs": ["AC-26", "AC-27", "AC-28", "AC-29"]
+    },
+    {
+      "id": "T-032",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Escrever testes unitários da máquina de estados: todas as transições válidas e inválidas (cada célula da tabela)",
+      "depends_on": ["T-013"],
+      "owned_files": ["apps/api/test/notas/machine.spec.ts"],
+      "acceptance_refs": ["AC-26", "AC-27", "AC-28", "AC-29"]
+    },
+    {
+      "id": "T-033",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar GET /notas: filtros, paginação 1-100, ordenação permitida, escopo FORNECEDOR imposto no service e paciente mascarado",
+      "depends_on": ["T-030", "T-039"],
+      "owned_files": ["apps/api/src/notas/notas-list.service.ts", "apps/api/src/notas/dto/list.dto.ts", "apps/api/src/notas/mask.ts", "apps/api/test/notas/list.spec.ts"],
+      "acceptance_refs": ["AC-21", "AC-27"]
+    },
+    {
+      "id": "T-034",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar GET /notas/:id com 404 de terceiro, descriptografia, máscara configurável e auditoria NOTA_SENSIVEL_ACESSADA",
+      "depends_on": ["T-033", "T-039"],
+      "owned_files": ["apps/api/src/notas/notas-detail.service.ts", "apps/api/src/notas/dto/detail.dto.ts", "apps/api/test/notas/detail.spec.ts"],
+      "acceptance_refs": ["AC-22", "AC-34"]
+    },
+    {
+      "id": "T-035",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar PATCH /notas/:id parcial com If-Match e auditoria de camposAlterados; 409 fora de PENDENTE e versao incrementada",
+      "depends_on": ["T-034", "T-027"],
+      "owned_files": ["apps/api/src/notas/notas-edit.service.ts", "apps/api/src/notas/dto/edit.dto.ts", "apps/api/test/notas/edit.spec.ts"],
+      "acceptance_refs": ["AC-23", "AC-24"]
+    },
+    {
+      "id": "T-036",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar POST /notas/:id/reenvio atômico (REJEITADA→PENDENTE, motivo limpo, ao menos 1 alteração, versao, auditoria NOTA_REENVIADA preservando motivo anterior)",
+      "depends_on": ["T-035", "T-027"],
+      "owned_files": ["apps/api/src/notas/reenvio.service.ts", "apps/api/src/notas/dto/reenvio.dto.ts", "apps/api/test/notas/reenvio.spec.ts"],
+      "acceptance_refs": ["AC-30", "AC-31", "AC-32"]
+    },
+    {
+      "id": "T-037",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Validar isolamento entre empresas (lista, detalhe, edição, reenvio, status) e concorrência/idempotência na máquina de estados",
+      "depends_on": ["T-036"],
+      "owned_files": ["apps/api/test/notas/isolamento.spec.ts", "apps/api/test/notas/concorrencia.spec.ts", "apps/api/test/notas/acceptance.test.ts"],
+      "acceptance_refs": ["AC-21", "AC-22", "AC-25", "AC-32"]
+    },
+    {
+      "id": "T-038",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Escrever testes de criptografia: paciente/atendimento cifrados no banco e legíveis via API; sem valores em logs",
+      "depends_on": ["T-010"],
+      "owned_files": ["apps/api/test/crypto/crypto.spec.ts"],
+      "acceptance_refs": ["AC-35"]
+    },
+    {
+      "id": "T-039",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar criptografia AES-256-GCM (paciente, atendimento_codigo) com envelope de chave versão, key ring por env, revalidação de versão de registro",
+      "depends_on": ["T-038", "T-010"],
+      "owned_files": ["apps/api/src/crypto/crypto.module.ts", "apps/api/src/crypto/crypto.service.ts", "apps/api/src/crypto/key-ring.ts", "apps/api/src/crypto/crypto.interceptor.ts", "apps/api/src/crypto/crypto.errors.ts"],
+      "acceptance_refs": ["AC-35", "EC-09"]
+    },
+    {
+      "id": "T-040",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar GET /dashboard/resumo com uma query groupBy(status) por mesReferencia, aPagar=PENDENTE+APROVADA, pago=PAGA e contagens",
+      "depends_on": ["T-030", "T-039"],
+      "owned_files": ["apps/api/src/dashboard/dashboard.module.ts", "apps/api/src/dashboard/dashboard.controller.ts", "apps/api/src/dashboard/dashboard.service.ts", "apps/api/src/dashboard/dto/resumo.dto.ts", "apps/api/test/dashboard/resumo.spec.ts"],
+      "acceptance_refs": ["AC-36", "AC-37"]
+    },
+    {
+      "id": "T-041",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Validar agregações com fixture de todos os status e mudança de mês; mês vazio retorna zeros; FORNECEDOR recebe 403",
+      "depends_on": ["T-040", "T-033"],
+      "owned_files": ["apps/api/test/dashboard/acceptance.test.ts"],
+      "acceptance_refs": ["AC-36", "AC-37"]
+    },
+    {
+      "id": "T-050",
+      "agent": "06-devops-vps-git",
+      "phase": "build",
+      "summary": "Setup Next.js + Tailwind, layout base e tema, cliente HTTP com Bearer em memória, tratamento de 401 e refresh via cookie",
+      "depends_on": ["T-001", "T-013"],
+      "owned_files": ["apps/web/package.json", "apps/web/next.config.mjs", "apps/web/tailwind.config.ts", "apps/web/src/app/layout.tsx", "apps/web/src/app/globals.css", "apps/web/src/lib/http-client.ts", "apps/web/src/lib/auth-context.tsx", "apps/web/src/lib/api-client.ts"],
+      "acceptance_refs": ["AC-01", "AC-38"]
+    },
+    {
+      "id": "T-051",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar tela /login com redirecionamento por perfil, erro genérico e tratamento de 429",
+      "depends_on": ["T-050"],
+      "owned_files": ["apps/web/src/app/login/page.tsx", "apps/web/src/components/login-form.tsx", "apps/web/test/login.spec.ts"],
+      "acceptance_refs": ["AC-01", "AC-02"]
+    },
+    {
+      "id": "T-052",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar guard de rotas por perfil no cliente (sem confiar segurança em middleware) e tela 403 amigável",
+      "depends_on": ["T-051"],
+      "owned_files": ["apps/web/src/middleware.ts", "apps/web/src/components/forbidden.tsx", "apps/web/src/lib/route-guard.tsx", "apps/web/src/app/forbidden/page.tsx"],
+      "acceptance_refs": ["AC-01", "AC-39"]
+    },
+    {
+      "id": "T-053",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar /empresas listagem, filtros, cadastro com máscara CNPJ e erros inline; ações ativar/inativar com dialog e efeito cascata",
+      "depends_on": ["T-052", "T-020"],
+      "owned_files": ["apps/web/src/app/empresas/page.tsx", "apps/web/src/app/empresas/nova/page.tsx", "apps/web/src/components/empresa-form.tsx", "apps/web/src/components/status-dialog.tsx"],
+      "acceptance_refs": ["AC-08", "AC-11"]
+    },
+    {
+      "id": "T-054",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar /usuarios listagem, cadastro e ativar/inativar",
+      "depends_on": ["T-052", "T-023"],
+      "owned_files": ["apps/web/src/app/usuarios/page.tsx", "apps/web/src/app/usuarios/nova/page.tsx", "apps/web/src/components/usuario-form.tsx"],
+      "acceptance_refs": ["AC-13", "AC-14"]
+    },
+    {
+      "id": "T-055",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar /notas listagem com filtros, paginação, ordenação, máscara de paciente e ações Aprovar/Rejeitar/Pagar conforme status",
+      "depends_on": ["T-052", "T-033", "T-031"],
+      "owned_files": ["apps/web/src/app/notas/page.tsx", "apps/web/src/components/notas-table.tsx", "apps/web/src/components/filtros-notas.tsx", "apps/web/src/components/acoes-status.tsx", "apps/web/src/components/rejeitar-dialog.tsx", "apps/web/src/components/pagar-dialog.tsx"],
+      "acceptance_refs": ["AC-26", "AC-27", "AC-21"]
+    },
+    {
+      "id": "T-056",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar /notas/nova com validação Zod compartilhada, máscaras, campo empresa imutável e Idempotency-Key no envio",
+      "depends_on": ["T-052", "T-030", "T-011"],
+      "owned_files": ["apps/web/src/app/notas/nova/page.tsx", "apps/web/src/components/nota-form.tsx"],
+      "acceptance_refs": ["AC-15", "AC-16"]
+    },
+    {
+      "id": "T-057",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar /notas/[id] detalhe com motivo atual, ações de edição (PENDENTE) e reenvio (REJEITADA); sem timeline (Fase 2)",
+      "depends_on": ["T-052", "T-034", "T-036"],
+      "owned_files": ["apps/web/src/app/notas/[id]/page.tsx", "apps/web/src/components/nota-detalhe.tsx", "apps/web/src/components/reenvio-form.tsx", "apps/web/src/components/editar-nota-form.tsx"],
+      "acceptance_refs": ["AC-30", "AC-31", "AC-34"]
+    },
+    {
+      "id": "T-058",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar /dashboard com cards financeiros e seletor de mesReferencia",
+      "depends_on": ["T-052", "T-040"],
+      "owned_files": ["apps/web/src/app/dashboard/page.tsx", "apps/web/src/components/cards-financeiros.tsx"],
+      "acceptance_refs": ["AC-36"]
+    },
+    {
+      "id": "T-060",
+      "agent": "04-sec-lgpd-auditor",
+      "phase": "audit",
+      "summary": "Auditoria de segurança/LGPD: sanitização de logs (PHI/PII, CNPJ, e-mail, tokens), headers, CORS, secrets fora do repo, rate limit, scanner lgpd_sec_scan",
+      "depends_on": ["T-037", "T-039"],
+      "owned_files": ["apps/api/src/common/log-sanitizer.ts", "apps/api/src/common/log-sanitizer.spec.ts", "apps/api/src/security/helmet.ts", "apps/api/src/security/cors.ts", "docs/06-seguranca-lgpd.md"],
+      "acceptance_refs": ["AC-34", "AC-35"]
+    },
+    {
+      "id": "T-061",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Medir performance p95 < 500 ms com seed de 10 mil notas nas listagens; documentar threshold e fixture",
+      "depends_on": ["T-063", "T-033"],
+      "owned_files": ["scripts/perf/listagens.ts", "apps/api/test/perf/performance.spec.ts"],
+      "acceptance_refs": ["AC-41"]
+    },
+    {
+      "id": "T-062",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Implementar E2E Playwright dos fluxos críticos e de vazamento entre empresas",
+      "depends_on": ["T-058", "T-037"],
+      "owned_files": ["apps/web/e2e/fluxo-critico.spec.ts", "apps/web/e2e/isolamento.spec.ts", "apps/web/playwright.config.ts"],
+      "acceptance_refs": ["AC-38", "AC-39"]
+    },
+    {
+      "id": "T-063",
+      "agent": "06-devops-vps-git",
+      "phase": "build",
+      "summary": "Criar seed de desenvolvimento (1 hospital, 2 fornecedores com OrtoBrasil inativa, 3 usuários, 20+ notas em todos os status e 2 meses; 10 mil notas via script opcional)",
+      "depends_on": ["T-037", "T-040"],
+      "owned_files": ["apps/api/prisma/seed.ts", "apps/api/prisma/seed-data.ts", "scripts/seed-10k.ts"],
+      "acceptance_refs": ["AC-41", "AC-36"]
+    },
+    {
+      "id": "T-064",
+      "agent": "06-devops-vps-git",
+      "phase": "ops",
+      "summary": "Configurar pipeline CI (lint, typecheck, unit, integração com Postgres, build, e2e pré-release), backup/restore documentado e tasks de deploy",
+      "depends_on": ["T-061"],
+      "owned_files": [".github/workflows/ci.yml", "ops/backup.md", "README.md"],
+      "acceptance_refs": ["AC-40"]
+    },
+    {
+      "id": "T-065",
+      "agent": "04-sec-lgpd-auditor",
+      "phase": "audit",
+      "summary": "Revisão final contra Definition of Done da SPEC, matriz de permissões, checklist de segurança e gate LGPD-01 (bloqueio de dado real/go-live)",
+      "depends_on": ["T-062", "T-064"],
+      "owned_files": [".specs/001-gestao-notas-opme/auditoria.md", "docs/07-plano-testes.md", "docs/06-seguranca-lgpd.md"],
+      "acceptance_refs": ["AC-42"]
+    },
+    {
+      "id": "T-066",
+      "agent": "06-devops-vps-git",
+      "phase": "ops",
+      "summary": "Atualizar README com instruções reais de execução (Docker, env, contas de teste) e ativar gate de produção após GATE-LGPD-01",
+      "depends_on": ["T-065"],
+      "owned_files": ["README.md"],
+      "acceptance_refs": ["AC-40", "AC-42"]
+    }
+  ]
+}

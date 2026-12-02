@@ -1,0 +1,444 @@
+import 'dotenv/config';
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { randomUUID } from 'crypto';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AppModule } from '../src/app.module';
+import { LoginRateLimiter } from '../src/auth/login-rate-limiter.service';
+import { configureApp } from '../src/main';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { addDaysIso, currentMonthSaoPaulo, todaySaoPaulo } from '@opme/shared';
+
+describe('OPME API Integration Tests', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let rateLimiter: LoginRateLimiter;
+  let adminToken: string;
+  let fornecedorAToken: string;
+  let fornecedorBToken: string;
+  let fornecedorAId: string;
+  let fornecedorBId: string;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+
+    prisma = app.get(PrismaService);
+    rateLimiter = app.get(LoginRateLimiter);
+    rateLimiter.clearAll();
+
+    // Login com usuários do seed
+    const adminRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'ana.opme@redemedical.com.br', senha: 'Admin@1234' })
+      .expect(201);
+    adminToken = adminRes.body.token;
+
+    const fornARes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'carlos@medsupply.com.br', senha: 'Fornecedor@123' })
+      .expect(201);
+    fornecedorAToken = fornARes.body.token;
+    fornecedorAId = fornARes.body.usuario.empresaId;
+
+    const fornBRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'fernanda@ortobrasil.com.br', senha: 'Fornecedor@123' })
+      .expect(201);
+    fornecedorBToken = fornBRes.body.token;
+    fornecedorBId = fornBRes.body.usuario.empresaId;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('GET /api/v1/health returns 200 ok', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
+    expect(res.body).toEqual({ status: 'ok', db: 'up' });
+  });
+
+  it('enforces RBAC: FORNECEDOR gets 403 on admin routes', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/empresas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/dashboard/resumo')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .expect(403);
+  });
+
+  it('handles refresh token rotation and revokes family on reuse', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const loginRes = await agent
+      .post('/api/v1/auth/login')
+      .send({ email: 'carlos@medsupply.com.br', senha: 'Fornecedor@123' })
+      .expect(201);
+    expect(loginRes.headers['set-cookie']).toBeDefined();
+    const firstCookie = loginRes.headers['set-cookie'][0];
+
+    // Rotate once
+    const refresh1 = await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', firstCookie)
+      .expect(201);
+    expect(refresh1.body.token).toBeTruthy();
+    const secondCookie = refresh1.headers['set-cookie'][0];
+
+    // Reuse revoked firstCookie -> 401 and revokes entire family
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', firstCookie)
+      .expect(401);
+
+    // Second cookie is now also revoked!
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', secondCookie)
+      .expect(401);
+  });
+
+  it('full OPME invoice lifecycle: create, idempotency, isolation (404), encryption, reject, atomic reenvio, approve, pay, immutability', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const uniqueNfe = String(Math.floor(100000 + Math.random() * 899999));
+    const idemKey = randomUUID();
+
+    const payload = {
+      hospitalLocal: 'Rede Medical — Centro Cirúrgico',
+      paciente: 'Paciente Teste Integração',
+      atendimentoCodigo: 'AT-TEST-9901',
+      convenio: 'Unimed',
+      numeroGuia: 'GUIA-INT-001',
+      dataCirurgia: addDaysIso(hoje, -3),
+      cirurgiao: 'Dr. Teste Cirurgião',
+      tipoNota: 'VENDA_DIRETA',
+      serieNfe: '1',
+      numeroNfe: uniqueNfe,
+      dataEmissao: addDaysIso(hoje, -2),
+      valorTotal: '5500.00',
+      vencimento: addDaysIso(hoje, 15),
+      mesReferencia: mes,
+      observacoes: 'Material OPME teste',
+    };
+
+    // 1. Create note as Fornecedor A
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', idemKey)
+      .send(payload)
+      .expect(201);
+
+    const notaId = createRes.body.id as string;
+    expect(createRes.body.statusPagamento).toBe('PENDENTE');
+    expect(createRes.body.versao).toBe(1);
+    expect(createRes.body.fornecedorId).toBe(fornecedorAId);
+
+    // 2. Idempotency replay with same key & body returns same result
+    const replayRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', idemKey)
+      .send(payload)
+      .expect(201);
+    expect(replayRes.body.id).toBe(notaId);
+
+    // 3. Idempotency conflict with same key & different body -> 409
+    await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', idemKey)
+      .send({ ...payload, valorTotal: '6000.00' })
+      .expect(409);
+
+    // 4. Verify PHI is encrypted in Postgres (INV-29)
+    const rawRow = await prisma.notaFiscal.findUniqueOrThrow({ where: { id: notaId } });
+    expect(rawRow.paciente).not.toContain('Paciente Teste');
+    expect(rawRow.atendimentoCodigo).not.toContain('AT-TEST-9901');
+
+    // 5. Tenant isolation: Fornecedor B gets 404 on detail and never sees note in list
+    await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}`)
+      .set('Authorization', `Bearer ${fornecedorBToken}`)
+      .expect(404);
+
+    const listB = await request(app.getHttpServer())
+      .get(`/api/v1/notas?fornecedorId=${fornecedorAId}&busca=${uniqueNfe}`)
+      .set('Authorization', `Bearer ${fornecedorBToken}`)
+      .expect(200);
+    expect(listB.body.data).toHaveLength(0);
+
+    // 6. List filters by paciente (decrypted in-memory) and detail decrypts paciente + atendimento
+    const listA = await request(app.getHttpServer())
+      .get(`/api/v1/notas?paciente=${encodeURIComponent('Integracao')}&busca=${uniqueNfe}`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .expect(200);
+    expect(listA.body.data).toHaveLength(1);
+    expect(listA.body.data[0].paciente).toBe('Paciente Teste Integração');
+
+    const detailA = await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .expect(200);
+    expect(detailA.body.paciente).toBe('Paciente Teste Integração');
+    expect(detailA.body.atendimentoCodigo).toBe('AT-TEST-9901');
+
+    // 7. ADMIN rejects without motivo -> 422
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"1"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'REJEITADA' })
+      .expect(422);
+
+    // 8. ADMIN rejects with motivo -> 200 (versao 2)
+    const rejectRes = await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"1"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'REJEITADA', motivo: 'Guia divergente' })
+      .expect(200);
+    expect(rejectRes.body.statusPagamento).toBe('REJEITADA');
+    expect(rejectRes.body.versao).toBe(2);
+
+    // 9. Reenvio without changes -> 422 NO_CHANGES
+    await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/reenvio`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('If-Match', '"2"')
+      .set('Idempotency-Key', randomUUID())
+      .send(payload)
+      .expect(422);
+
+    // 10. Reenvio with corrected guia -> 200 PENDENTE (versao 3)
+    const reenvioRes = await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/reenvio`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('If-Match', '"2"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ ...payload, numeroGuia: 'GUIA-INT-002-CORRIGIDA' })
+      .expect(200);
+    expect(reenvioRes.body.statusPagamento).toBe('PENDENTE');
+    expect(reenvioRes.body.versao).toBe(3);
+
+    // 11. Stale If-Match -> 409 VERSION_CONFLICT
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"2"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'APROVADA' })
+      .expect(409);
+
+    // 12. Approve -> Pay -> Immutability check
+    const approveRes = await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"3"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'APROVADA' })
+      .expect(200);
+    expect(approveRes.body.versao).toBe(4);
+
+    const payRes = await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"4"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'PAGA', dataPagamento: hoje })
+      .expect(200);
+    expect(payRes.body.statusPagamento).toBe('PAGA');
+    expect(payRes.body.versao).toBe(5);
+
+    // Cannot edit or change status of PAGA note -> 409
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"5"')
+      .send({ observacoes: 'Tentativa ilegal' })
+      .expect(409);
+
+    // History endpoint returns sanitized audit trail without PHI
+    const histRes = await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}/historico`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(histRes.body.data.length).toBeGreaterThanOrEqual(4);
+    expect(JSON.stringify(histRes.body.data)).not.toContain('Paciente Teste');
+
+    // Cleanup test note + audit rows created in this test
+    await prisma.auditoria.deleteMany({ where: { entidadeId: notaId } });
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
+
+  it('ADMIN can launch a note on behalf of an active supplier (OPME operational workflow)', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const uniqueNfe = String(Math.floor(100000 + Math.random() * 899999));
+
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        fornecedorId: fornecedorBId,
+        hospitalLocal: 'Rede Medical — Central',
+        paciente: 'Paciente Lançamento OPME',
+        atendimentoCodigo: 'AT-OPME-555',
+        convenio: 'Bradesco Saúde',
+        dataCirurgia: addDaysIso(hoje, -1),
+        cirurgiao: 'Dr. Plantonista',
+        tipoNota: 'REMESSA',
+        serieNfe: '1',
+        numeroNfe: uniqueNfe,
+        dataEmissao: hoje,
+        valorTotal: '3200.00',
+        vencimento: addDaysIso(hoje, 10),
+        mesReferencia: mes,
+      })
+      .expect(201);
+
+    expect(res.body.fornecedorId).toBe(fornecedorBId);
+
+    await prisma.auditoria.deleteMany({ where: { entidadeId: res.body.id } });
+    await prisma.notaFiscal.delete({ where: { id: res.body.id } });
+  });
+
+  it('Dashboard resumo returns accurate financial KPIs and overdue alerts', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/dashboard/resumo')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    expect(res.body).toHaveProperty('aPagar.valor');
+    expect(res.body).toHaveProperty('pago.valor');
+    expect(res.body).toHaveProperty('contagemPorStatus.APRAZADA');
+    expect(res.body).toHaveProperty('contagemPorStatus.EM_ANALISE_GLOSA');
+    expect(res.body).toHaveProperty('aguardandoConferenciaGestor');
+    expect(res.body).toHaveProperty('alertasVencimento.vencidas.quantidade');
+    expect(res.body).toHaveProperty('alertasVencimento.vencendo7Dias.quantidade');
+  });
+
+  it('supports APRAZADA, EM_ANALISE_GLOSA and Gestor final approval ("Conferido por")', async () => {
+    const gestorLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'gestor.opme@redemedical.com.br', senha: 'Gestor@1234' })
+      .expect(201);
+    expect(gestorLogin.body.usuario.isGestor).toBe(true);
+    const gestorToken = gestorLogin.body.token as string;
+
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const uniqueNfe = String(Math.floor(100000 + Math.random() * 899999));
+
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        paciente: 'Paciente Teste Gestor',
+        atendimentoCodigo: 'AT-GESTOR-01',
+        convenio: 'SulAmérica',
+        dataCirurgia: addDaysIso(hoje, -2),
+        cirurgiao: 'Dr. Gestor Teste',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: uniqueNfe,
+        dataEmissao: addDaysIso(hoje, -1),
+        valorTotal: '9100.00',
+        vencimento: addDaysIso(hoje, 15),
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const notaId = created.body.id as string;
+
+    // 1. Admin marca como EM_ANALISE_GLOSA
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"1"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'EM_ANALISE_GLOSA', motivo: 'Divergência de 1 parafuso na folha de sala' })
+      .expect(200);
+
+    // 2. Admin marca como APRAZADA (sem dataPrevisaoPagamento -> 422)
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"2"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'APRAZADA' })
+      .expect(422);
+
+    // Admin marca como APRAZADA com data prevista válida -> 200 (versao 3)
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"2"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'APRAZADA', dataPrevisaoPagamento: addDaysIso(hoje, 10) })
+      .expect(200);
+
+    // 3. Admin comum (não gestor) tenta dar aval final -> 403 GESTOR_REQUIRED
+    await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/conferir`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ observacao: 'Tentativa sem ser gestor' })
+      .expect(403);
+
+    // 4. Gestor dá aval final na nota APRAZADA -> 200
+    const conf1 = await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/conferir`)
+      .set('Authorization', `Bearer ${gestorToken}`)
+      .send({ observacao: 'Data confirmada com tesouraria.' })
+      .expect(200);
+    expect(conf1.body.conferidoPor.nome).toBeTruthy();
+
+    // 4b. Fornecedor NÃO vê APRAZADA, previsão de pagamento nem conferência interna!
+    const fornView = await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .expect(200);
+    expect(fornView.body.statusPagamento).toBe('APROVADA');
+    expect(fornView.body.dataPrevisaoPagamento).toBeNull();
+    expect(fornView.body.conferidoPor).toBeNull();
+
+    // 5. Admin marca como PAGA -> limpa conferência anterior para novo aval
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"3"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'PAGA', dataPagamento: hoje })
+      .expect(200);
+
+    const detailAfterPay = await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}`)
+      .set('Authorization', `Bearer ${gestorToken}`)
+      .expect(200);
+    expect(detailAfterPay.body.conferidoPor).toBeNull();
+
+    // 6. Gestor dá aval final mesmo em nota PAGA -> 200
+    const conf2 = await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/conferir`)
+      .set('Authorization', `Bearer ${gestorToken}`)
+      .send({ observacao: 'Pagamento confirmado no extrato bancário.' })
+      .expect(200);
+    expect(conf2.body.conferidoPor.nome).toBeTruthy();
+
+    await prisma.auditoria.deleteMany({ where: { entidadeId: notaId } });
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
+});

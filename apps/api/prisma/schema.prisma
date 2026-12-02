@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TipoEmpresa {
+  HOSPITAL
+  FORNECEDOR
+}
+
+enum Perfil {
+  ADMIN
+  FORNECEDOR
+}
+
+enum TipoNota {
+  VENDA_DIRETA
+  REMESSA
+}
+
+enum StatusPagamento {
+  PENDENTE
+  APROVADA
+  APRAZADA
+  EM_ANALISE_GLOSA
+  PAGA
+  REJEITADA
+}
+
+model Empresa {
+  id          String       @id @default(uuid())
+  razaoSocial String       @map("razao_social") @db.VarChar(200)
+  cnpj        String       @unique @map("cnpj") @db.VarChar(14)
+  tipo        TipoEmpresa
+  statusAtivo Boolean      @default(true) @map("status_ativo")
+  criadoEm    DateTime     @default(now()) @map("created_at")
+  usuarios    Usuario[]
+  notas       NotaFiscal[] @relation("NotasDoFornecedor")
+  auditorias  Auditoria[]  @relation("AuditoriasDaEmpresa")
+
+  @@map("empresas")
+}
+
+model Usuario {
+  id               String               @id @default(uuid())
+  nome             String               @map("nome") @db.VarChar(150)
+  email            String               @unique @map("email") @db.VarChar(255)
+  senhaHash        String               @map("senha_hash") @db.VarChar(100)
+  perfil           Perfil
+  isGestor         Boolean              @default(false) @map("is_gestor")
+  ativo            Boolean              @default(true)
+  preferenciasUi   Json?                @map("preferencias_ui")
+  empresa          Empresa?             @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  empresaId        String?              @map("empresa_id")
+  criadoEm         DateTime             @default(now()) @map("created_at")
+  auditorias       Auditoria[]          @relation("AuditoriasDoUsuario")
+  sessoes          SessaoAutenticacao[]
+  notasConferidas  NotaFiscal[]         @relation("NotasConferidasPeloGestor")
+
+  @@map("usuarios")
+}
+
+model NotaFiscal {
+  id                    String          @id @default(uuid())
+  fornecedor            Empresa         @relation("NotasDoFornecedor", fields: [fornecedorId], references: [id], onDelete: Restrict)
+  fornecedorId          String          @map("fornecedor_id")
+  hospitalLocal         String          @map("hospital_local") @db.VarChar(150)
+  paciente              String?         @db.Text // cifrado AES-256-GCM no serviço (opcional em compras de estoque OPME)
+  atendimentoCodigo     String?         @map("atendimento_codigo") @db.Text // cifrado AES-256-GCM
+  convenio              String?         @map("convenio") @db.VarChar(100)
+  numeroGuia            String?         @map("numero_guia") @db.VarChar(50)
+  dataCirurgia          DateTime?       @map("data_cirurgia") @db.Date
+  cirurgiao             String?         @map("cirurgiao") @db.VarChar(150)
+  tipoNota              TipoNota        @map("tipo_nota")
+  serieNfe              String          @map("serie_nfe") @db.VarChar(3)
+  numeroNfe             String          @map("numero_nfe") @db.VarChar(20)
+  chaveAcesso           String?         @unique @map("chave_acesso") @db.VarChar(44)
+  dataEmissao           DateTime        @map("data_emissao") @db.Date
+  valorTotal            Decimal         @map("valor_total") @db.Decimal(12, 2)
+  vencimento            DateTime        @map("vencimento") @db.Date
+  mesReferencia         String          @map("mes_referencia") @db.VarChar(7)
+  statusPagamento       StatusPagamento @default(PENDENTE) @map("status_pagamento")
+  motivoRejeicao        String?         @map("motivo_rejeicao") @db.VarChar(500)
+  motivoGlosa           String?         @map("motivo_glosa") @db.VarChar(500)
+  dataPrevisaoPagamento DateTime?       @map("data_previsao_pagamento") @db.Date
+  dataPagamento         DateTime?       @map("data_pagamento") @db.Date
+  observacoes           String?         @map("observacoes") @db.VarChar(500)
+  pdfStorageKey         String?         @map("pdf_storage_key") @db.VarChar(200)
+  pdfOriginalName       String?         @map("pdf_original_name") @db.VarChar(255)
+  conferidoPor          Usuario?        @relation("NotasConferidasPeloGestor", fields: [conferidoPorId], references: [id], onDelete: Restrict)
+  conferidoPorId        String?         @map("conferido_por_id")
+  conferidoEm           DateTime?       @map("conferido_em")
+  conferidoObservacao   String?         @map("conferido_observacao") @db.VarChar(500)
+  versao                Int             @default(1)
+  criadoEm              DateTime        @default(now()) @map("created_at")
+  atualizadoEm          DateTime        @updatedAt @map("updated_at")
+
+  @@unique([fornecedorId, serieNfe, numeroNfe])
+  @@index([statusPagamento])
+  @@index([mesReferencia])
+  @@index([fornecedorId, statusPagamento])
+  @@index([vencimento])
+  @@index([dataCirurgia])
+  @@index([dataEmissao])
+  @@index([conferidoPorId])
+  @@map("notas_fiscais")
+}
+
+model Auditoria {
+  id         String   @id @default(uuid())
+  usuario    Usuario  @relation("AuditoriasDoUsuario", fields: [usuarioId], references: [id], onDelete: Restrict)
+  usuarioId  String   @map("usuario_id")
+  empresa    Empresa? @relation("AuditoriasDaEmpresa", fields: [empresaId], references: [id], onDelete: Restrict)
+  empresaId  String?  @map("empresa_id")
+  acao       String   @map("acao") @db.VarChar(50)
+  entidade   String   @map("entidade") @db.VarChar(50)
+  entidadeId String   @map("entidade_id")
+  detalhe    Json     @map("detalhe")
+  ipHash     String   @map("ip_hash") @db.VarChar(64)
+  criadoEm   DateTime @default(now()) @map("created_at")
+
+  @@index([entidade, entidadeId])
+  @@index([empresaId])
+  @@map("auditoria")
+}
+
+model SessaoAutenticacao {
+  id                String    @id @default(uuid())
+  usuario           Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  usuarioId         String    @map("usuario_id")
+  familyId          String    @map("family_id")
+  tokenHash         String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt         DateTime  @map("expires_at")
+  absoluteExpiresAt DateTime  @map("absolute_expires_at")
+  revokedAt         DateTime? @map("revoked_at")
+  criadoEm          DateTime  @default(now()) @map("created_at")
+
+  @@index([usuarioId, familyId])
+  @@index([absoluteExpiresAt])
+  @@map("sessoes_autenticacao")
+}
+
+model IdempotenciaRegistro {
+  id             String   @id @default(uuid())
+  usuarioId      String   @map("usuario_id")
+  rota           String   @map("rota") @db.VarChar(120)
+  chave          String   @map("chave") @db.VarChar(36)
+  requestHash    String   @map("request_hash") @db.VarChar(64)
+  responseStatus Int      @map("response_status")
+  responseJson   Json     @map("response_json")
+  criadoEm       DateTime @default(now()) @map("created_at")
+  expiresAt      DateTime @map("expires_at")
+
+  @@unique([usuarioId, rota, chave])
+  @@index([expiresAt])
+  @@map("idempotencia_registros")
+}

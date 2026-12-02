@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #111214;
+    color: #e6e7ea;
+    color-scheme: dark;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5EA89E]/40 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111214];
+  }
+
+  button:not(:disabled) {
+    @apply cursor-pointer transition-colors duration-150;
+  }
+
+  input,
+  select,
+  textarea {
+    background-color: #131416;
+    color: #e6e7ea;
+    border-color: #2a2c32;
+    color-scheme: dark;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

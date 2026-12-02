@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: opme_nf_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-opme_nf}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opme_nf_dev_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-opme_nf}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - opme_nf_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opme_nf} -d ${POSTGRES_DB:-opme_nf}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  opme_nf_pgdata:

@@ -1,0 +1,974 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CalendarClock,
+  CheckCircle2,
+  CreditCard,
+  FileDown,
+  FileWarning,
+  History,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
+import { formatCnpj, formatCurrencyBr, formatDateBr, todaySaoPaulo } from '@opme/shared';
+import { AppShell } from '@/components/AppShell';
+import { StatusBadge } from '@/components/StatusBadge';
+import { useAuth } from '@/contexts/AuthContext';
+import { ApiError, apiFetch, generateIdempotencyKey, openNotaPdf } from '@/lib/api';
+
+interface NotaDetail {
+  id: string;
+  fornecedorId: string;
+  fornecedor: { id: string; razaoSocial: string; cnpj: string; statusAtivo: boolean };
+  hospitalLocal: string;
+  paciente: string | null;
+  atendimentoCodigo: string | null;
+  convenio: string | null;
+  numeroGuia: string | null;
+  dataCirurgia: string | null;
+  cirurgiao: string | null;
+  tipoNota: 'VENDA_DIRETA' | 'REMESSA';
+  serieNfe: string;
+  numeroNfe: string;
+  chaveAcesso: string | null;
+  dataEmissao: string;
+  valorTotal: string;
+  vencimento: string;
+  vencida: boolean;
+  mesReferencia: string;
+  statusPagamento:
+    | 'PENDENTE'
+    | 'APROVADA'
+    | 'APRAZADA'
+    | 'EM_ANALISE_GLOSA'
+    | 'PAGA'
+    | 'REJEITADA';
+  motivoRejeicao: string | null;
+  motivoGlosa: string | null;
+  dataPrevisaoPagamento: string | null;
+  dataPagamento: string | null;
+  observacoes: string | null;
+  hasPdf: boolean;
+  pdfOriginalName: string | null;
+  conferidoPor: { id: string; nome: string } | null;
+  conferidoEm: string | null;
+  conferidoObservacao: string | null;
+  versao: number;
+  criadoEm: string;
+}
+
+interface HistoryEntry {
+  id: string;
+  acao: string;
+  detalhe: Record<string, unknown>;
+  criadoEm: string;
+  usuario: { id: string; nome: string; perfil: string; isGestor?: boolean };
+}
+
+const ACAO_LABELS: Record<string, string> = {
+  NOTA_CRIADA: 'Nota registrada',
+  NOTA_EDITADA: 'Dados atualizados',
+  NOTA_REENVIADA: 'Corrigida e reenviada',
+  STATUS_ALTERADO: 'Status alterado',
+  NOTA_CONFERIDA_GESTOR: 'Conferida',
+};
+
+export default function NotaDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
+
+  const [nota, setNota] = useState<NotaDetail | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+
+  const [modalAction, setModalAction] = useState<
+    'REJEITAR' | 'APRAZAR' | 'GLOSA' | 'PAGAR' | 'CONFERIR' | 'EDITAR' | null
+  >(null);
+  const [motivo, setMotivo] = useState('');
+  const [dataPagamento, setDataPagamento] = useState(todaySaoPaulo());
+  const [dataPrevisao, setDataPrevisao] = useState(todaySaoPaulo());
+  const [obsConferencia, setObsConferencia] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [editForm, setEditForm] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setNotFound(false);
+    try {
+      const [n, h] = await Promise.all([
+        apiFetch<NotaDetail>(`/notas/${id}`),
+        apiFetch<{ data: HistoryEntry[] }>(`/notas/${id}/historico`),
+      ]);
+      setNota(n);
+      setHistory(h.data);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setNotFound(true);
+      } else {
+        setFeedback({ type: 'err', msg: 'Erro ao carregar a nota fiscal.' });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (user && id) load();
+  }, [user, id, load]);
+
+  const openEditModal = () => {
+    if (!nota) return;
+    setEditForm({
+      hospitalLocal: nota.hospitalLocal,
+      paciente: nota.paciente || '',
+      atendimentoCodigo: nota.atendimentoCodigo || '',
+      convenio: nota.convenio || '',
+      numeroGuia: nota.numeroGuia || '',
+      dataCirurgia: nota.dataCirurgia || '',
+      cirurgiao: nota.cirurgiao || '',
+      tipoNota: nota.tipoNota,
+      serieNfe: nota.serieNfe,
+      numeroNfe: nota.numeroNfe,
+      chaveAcesso: nota.chaveAcesso || '',
+      dataEmissao: nota.dataEmissao,
+      valorTotal: nota.valorTotal,
+      vencimento: nota.vencimento,
+      mesReferencia: nota.mesReferencia,
+      observacoes: nota.observacoes || '',
+    });
+    setModalAction('EDITAR');
+  };
+
+  const changeStatus = async (body: Record<string, unknown>, successMsg: string) => {
+    if (!nota) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiFetch(`/notas/${nota.id}/status`, {
+        method: 'PATCH',
+        ifMatch: nota.versao,
+        idempotencyKey: generateIdempotencyKey(),
+        body,
+      });
+      setModalAction(null);
+      setMotivo('');
+      setFeedback({ type: 'ok', msg: successMsg });
+      await load();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        msg: err instanceof ApiError ? err.message : 'Erro ao atualizar status da nota.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConferirGestor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nota) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiFetch(`/notas/${nota.id}/conferir`, {
+        method: 'POST',
+        body: obsConferencia.trim() ? { observacao: obsConferencia.trim() } : {},
+      });
+      setModalAction(null);
+      setObsConferencia('');
+      setFeedback({ type: 'ok', msg: 'Aval final registrado: nota marcada como Conferida!' });
+      await load();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        msg: err instanceof ApiError ? err.message : 'Erro ao registrar conferência do gestor.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveEditOrReenvio = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nota) return;
+    setBusy(true);
+    setFeedback(null);
+
+    const payload: Record<string, unknown> = {
+      hospitalLocal: editForm.hospitalLocal,
+      tipoNota: editForm.tipoNota,
+      serieNfe: editForm.serieNfe,
+      numeroNfe: editForm.numeroNfe,
+      dataEmissao: editForm.dataEmissao,
+      valorTotal: editForm.valorTotal.replace(',', '.'),
+      vencimento: editForm.vencimento,
+      mesReferencia: editForm.mesReferencia,
+    };
+    if (editForm.paciente?.trim()) payload.paciente = editForm.paciente.trim();
+    if (editForm.atendimentoCodigo?.trim()) payload.atendimentoCodigo = editForm.atendimentoCodigo.trim();
+    if (editForm.convenio?.trim()) payload.convenio = editForm.convenio.trim();
+    if (editForm.dataCirurgia?.trim()) payload.dataCirurgia = editForm.dataCirurgia.trim();
+    if (editForm.cirurgiao?.trim()) payload.cirurgiao = editForm.cirurgiao.trim();
+    if (editForm.numeroGuia?.trim()) payload.numeroGuia = editForm.numeroGuia.trim();
+    if (editForm.chaveAcesso?.trim()) payload.chaveAcesso = editForm.chaveAcesso.trim();
+    if (editForm.observacoes?.trim()) payload.observacoes = editForm.observacoes.trim();
+
+    try {
+      if (nota.statusPagamento === 'REJEITADA') {
+        await apiFetch(`/notas/${nota.id}/reenvio`, {
+          method: 'POST',
+          ifMatch: nota.versao,
+          idempotencyKey: generateIdempotencyKey(),
+          body: payload,
+        });
+        setFeedback({ type: 'ok', msg: 'Nota corrigida e reenviada para análise (PENDENTE).' });
+      } else {
+        await apiFetch(`/notas/${nota.id}`, {
+          method: 'PATCH',
+          ifMatch: nota.versao,
+          body: payload,
+        });
+        setFeedback({ type: 'ok', msg: 'Dados da nota atualizados.' });
+      }
+      setModalAction(null);
+      await load();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        msg: err instanceof ApiError ? err.message : 'Erro ao salvar alterações.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canGestorConferir =
+    user?.perfil === 'ADMIN' &&
+    user.isGestor &&
+    nota &&
+    ['APROVADA', 'APRAZADA', 'EM_ANALISE_GLOSA', 'PAGA'].includes(nota.statusPagamento);
+
+  const modalInputCls =
+    'w-full rounded-lg border border-[#2A2C32] bg-[#131416] px-3 py-2 text-sm text-[#E6E7EA] placeholder-[#6E737D] focus:border-[#5EA89E] focus:outline-none';
+
+  return (
+    <AppShell>
+      <div className="mb-5">
+        <Link
+          href="/notas"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9CA1AA] hover:text-[#F3F4F6]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Voltar para lista de notas
+        </Link>
+      </div>
+
+      {loading ? (
+        <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-10 text-center text-xs text-[#7C818B]">
+          Carregando nota fiscal...
+        </div>
+      ) : notFound || !nota ? (
+        <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-10 text-center">
+          <h1 className="text-base font-semibold text-[#F3F4F6]">Nota fiscal não encontrada (404)</h1>
+          <p className="mt-1 text-xs text-[#7C818B]">
+            O registro não existe ou você não tem permissão para visualizá-lo.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Header + Ações */}
+          <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#25272B] bg-[#18191B] p-5">
+            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+              <div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h1 className="text-xl font-semibold tracking-tight text-[#F3F4F6] tabular-nums">
+                    NF-e {nota.numeroNfe}{' '}
+                    <span className="text-sm font-normal text-[#7C818B]">
+                      (Série {nota.serieNfe})
+                    </span>
+                  </h1>
+                  <StatusBadge
+                    status={nota.statusPagamento}
+                    vencida={nota.vencida}
+                    conferidoPorNome={nota.conferidoPor?.nome}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-[#9CA1AA]">
+                  {nota.fornecedor.razaoSocial} · CNPJ{' '}
+                  <span className="font-mono">{formatCnpj(nota.fornecedor.cnpj)}</span>
+                </p>
+              </div>
+
+              {nota.hasPdf && (
+                <button
+                  onClick={() => openNotaPdf(nota.id).catch(() => alert('Erro ao abrir PDF'))}
+                  className="inline-flex items-center gap-1.5 self-start rounded-lg border border-[#2A2C32] bg-[#131416] px-3.5 py-2 text-xs font-medium text-[#D1D5DB] hover:bg-[#212328]"
+                >
+                  <FileDown className="h-4 w-4 text-[#5EA89E]" />
+                  Abrir PDF ({nota.pdfOriginalName || 'DANFE'})
+                </button>
+              )}
+            </div>
+
+            {/* Barra de ações (sóbria) */}
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#25272B] pt-4">
+              {nota.statusPagamento === 'PENDENTE' && (
+                <button
+                  disabled={busy}
+                  onClick={openEditModal}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#2A2C32] bg-[#131416] px-3 py-1.5 text-xs font-medium text-[#D1D5DB] hover:bg-[#212328]"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Editar
+                </button>
+              )}
+
+              {nota.statusPagamento === 'REJEITADA' && (
+                <button
+                  disabled={busy}
+                  onClick={openEditModal}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A6F68] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#33827A]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Corrigir e Reenviar
+                </button>
+              )}
+
+              {user?.perfil === 'ADMIN' &&
+                nota.statusPagamento !== 'PAGA' &&
+                nota.statusPagamento !== 'REJEITADA' && (
+                  <>
+                    {nota.statusPagamento !== 'APROVADA' && (
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm('Confirmar aprovação desta nota fiscal OPME?')) {
+                            changeStatus({ status: 'APROVADA' }, 'Nota aprovada com sucesso.');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-sky-900/60 bg-sky-950/40 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-950/70 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Aprovar
+                      </button>
+                    )}
+
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        setDataPrevisao(nota.dataPrevisaoPagamento || nota.vencimento || todaySaoPaulo());
+                        setModalAction('APRAZAR');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-900/60 bg-indigo-950/40 px-3 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-950/70 disabled:opacity-60"
+                    >
+                      <CalendarClock className="h-3.5 w-3.5" />
+                      {nota.statusPagamento === 'APRAZADA'
+                        ? 'Alterar Previsão'
+                        : 'Selecionar p/ Pgto'}
+                    </button>
+
+                    {nota.statusPagamento !== 'EM_ANALISE_GLOSA' && (
+                      <button
+                        disabled={busy}
+                        onClick={() => setModalAction('GLOSA')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-900/60 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-950/70 disabled:opacity-60"
+                      >
+                        <FileWarning className="h-3.5 w-3.5" />
+                        Em Análise
+                      </button>
+                    )}
+
+                    {nota.statusPagamento !== 'PENDENTE' && (
+                      <button
+                        disabled={busy}
+                        onClick={() => setModalAction('PAGAR')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-900/60 bg-emerald-950/40 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-950/70 disabled:opacity-60"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        Marcar como Paga
+                      </button>
+                    )}
+
+                    <button
+                      disabled={busy}
+                      onClick={() => setModalAction('REJEITAR')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-900/60 bg-rose-950/35 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-950/65 disabled:opacity-60"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Rejeitar
+                    </button>
+                  </>
+                )}
+
+              {canGestorConferir && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setObsConferencia(nota.conferidoObservacao || '');
+                    setModalAction('CONFERIR');
+                  }}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-[#2A6F68] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#33827A] disabled:opacity-60"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {nota.conferidoPor ? 'Atualizar conferência' : 'Marcar como conferida'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {feedback && (
+            <div
+              role="alert"
+              className={`rounded-lg border px-4 py-3 text-xs ${
+                feedback.type === 'ok'
+                  ? 'border-emerald-900/50 bg-emerald-950/35 text-emerald-300'
+                  : 'border-rose-900/50 bg-rose-950/40 text-rose-300'
+              }`}
+            >
+              {feedback.msg}
+            </div>
+          )}
+
+          {/* Selo de Conferência (somente equipe interna) */}
+          {user?.perfil === 'ADMIN' && nota.conferidoPor && (
+            <div className="flex items-start gap-3 rounded-xl border border-[#2A6F68]/40 bg-[#151D1C] p-3.5">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#5EA89E]" />
+              <div>
+                <div className="text-xs font-semibold text-[#E6E7EA]">
+                  Conferida por {nota.conferidoPor.nome}
+                </div>
+                <div className="mt-0.5 text-xs text-[#9CA1AA]">
+                  {nota.conferidoEm
+                    ? new Date(nota.conferidoEm).toLocaleString('pt-BR', {
+                        timeZone: 'America/Sao_Paulo',
+                      })
+                    : ''}
+                  {nota.conferidoObservacao ? ` · "${nota.conferidoObservacao}"` : ''}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Callout interno de Selecionada para Pagamento (nunca exibido ao fornecedor) */}
+          {user?.perfil === 'ADMIN' &&
+            nota.statusPagamento === 'APRAZADA' &&
+            nota.dataPrevisaoPagamento && (
+              <div className="flex items-start gap-3 rounded-xl border border-indigo-900/50 bg-indigo-950/30 p-3.5">
+                <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-indigo-300" />
+                <div>
+                  <div className="text-xs font-semibold text-indigo-200">
+                    Selecionada para pagamento em {formatDateBr(nota.dataPrevisaoPagamento)}
+                  </div>
+                  <p className="mt-0.5 text-xs text-indigo-300/80">
+                    Informação interna do setor (não visível ao fornecedor).
+                  </p>
+                </div>
+              </div>
+            )}
+
+          {nota.statusPagamento === 'EM_ANALISE_GLOSA' && nota.motivoGlosa && (
+            <div className="flex items-start gap-3 rounded-xl border border-amber-900/50 bg-amber-950/30 p-4">
+              <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <div>
+                <div className="text-xs font-semibold text-amber-200">Nota Em Análise</div>
+                <p className="mt-0.5 text-xs text-amber-300/90">
+                  <strong>Motivo / Referência:</strong> {nota.motivoGlosa}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {nota.statusPagamento === 'REJEITADA' && nota.motivoRejeicao && (
+            <div className="flex items-start gap-3 rounded-xl border border-rose-900/50 bg-rose-950/35 p-4">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <div>
+                <div className="text-xs font-semibold text-rose-200">Motivo da Rejeição</div>
+                <p className="mt-0.5 text-xs text-rose-300">{nota.motivoRejeicao}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Grid de detalhes */}
+          <div className="grid gap-5 lg:grid-cols-3">
+            <div className="space-y-5 lg:col-span-2">
+              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
+                <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
+                  Dados da Cirurgia & Paciente (Acesso Auditado · LGPD)
+                </h2>
+                <dl className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Paciente</dt>
+                    <dd className="mt-0.5 text-sm font-medium text-[#F3F4F6]">
+                      {nota.paciente || '— (Estoque OPME)'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Código de Atendimento</dt>
+                    <dd className="mt-0.5 font-mono text-xs text-[#D1D5DB]">
+                      {nota.atendimentoCodigo || '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Hospital / Unidade</dt>
+                    <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.hospitalLocal}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Data da Cirurgia</dt>
+                    <dd className="mt-0.5 text-sm text-[#D1D5DB] tabular-nums">
+                      {formatDateBr(nota.dataCirurgia)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Convênio</dt>
+                    <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.convenio || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Nº Guia / Autorização</dt>
+                    <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.numeroGuia || '—'}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-[#7C818B]">Cirurgião</dt>
+                    <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.cirurgiao || '—'}</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
+                <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
+                  Dados Fiscais & Financeiros
+                </h2>
+                <dl className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Valor Total</dt>
+                    <dd className="mt-0.5 text-lg font-semibold text-[#F3F4F6] tabular-nums">
+                      {formatCurrencyBr(nota.valorTotal)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Vencimento</dt>
+                    <dd className="mt-0.5 text-sm font-medium text-[#E6E7EA] tabular-nums">
+                      {formatDateBr(nota.vencimento)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Mês de Referência</dt>
+                    <dd className="mt-0.5 text-sm font-medium text-[#E6E7EA] tabular-nums">
+                      {nota.mesReferencia}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Tipo de Nota</dt>
+                    <dd className="mt-0.5 text-sm text-[#D1D5DB]">
+                      {nota.tipoNota === 'REMESSA' ? 'Remessa em Consignação' : 'Venda Direta'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Data de Emissão</dt>
+                    <dd className="mt-0.5 text-sm text-[#D1D5DB] tabular-nums">
+                      {formatDateBr(nota.dataEmissao)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Data do Pagamento</dt>
+                    <dd className="mt-0.5 text-sm font-medium text-emerald-400 tabular-nums">
+                      {formatDateBr(nota.dataPagamento)}
+                    </dd>
+                  </div>
+                  {nota.chaveAcesso && (
+                    <div className="sm:col-span-3">
+                      <dt className="text-xs text-[#7C818B]">Chave de Acesso NF-e</dt>
+                      <dd className="mt-0.5 break-all font-mono text-xs text-[#9CA1AA]">
+                        {nota.chaveAcesso}
+                      </dd>
+                    </div>
+                  )}
+                  {nota.observacoes && (
+                    <div className="sm:col-span-3">
+                      <dt className="text-xs text-[#7C818B]">Materiais OPME / Observações</dt>
+                      <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.observacoes}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+            </div>
+
+            {/* Histórico de Auditoria */}
+            <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
+              <div className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
+                <History className="h-3.5 w-3.5" />
+                Histórico de Auditoria
+              </div>
+              {history.length === 0 ? (
+                <p className="text-xs text-[#7C818B]">Nenhum evento registrado.</p>
+              ) : (
+                <ol className="space-y-4">
+                  {history.map((h) => (
+                    <li key={h.id} className="border-l border-[#2A2C32] pl-3 text-xs">
+                      <div className="font-medium text-[#E6E7EA]">
+                        {ACAO_LABELS[h.acao] || h.acao}
+                      </div>
+                      <div className="text-[#7C818B]">
+                        {h.usuario.nome} ·{' '}
+                        {new Date(h.criadoEm).toLocaleString('pt-BR', {
+                          timeZone: 'America/Sao_Paulo',
+                        })}
+                      </div>
+                      {typeof h.detalhe?.de === 'string' && typeof h.detalhe?.para === 'string' && (
+                        <div className="mt-1 text-[#9CA1AA]">
+                          {h.detalhe.de} → <strong className="text-[#E6E7EA]">{h.detalhe.para}</strong>
+                        </div>
+                      )}
+                      {typeof h.detalhe?.dataPrevisaoPagamento === 'string' && (
+                        <div className="mt-1 text-indigo-300">
+                          Previsão: {formatDateBr(h.detalhe.dataPrevisaoPagamento)}
+                        </div>
+                      )}
+                      {typeof h.detalhe?.motivoGlosa === 'string' && (
+                        <div className="mt-1 text-amber-300">
+                          Ref./Análise: {h.detalhe.motivoGlosa}
+                        </div>
+                      )}
+                      {typeof h.detalhe?.motivoRejeicao === 'string' && (
+                        <div className="mt-1 text-rose-300">
+                          Motivo: {h.detalhe.motivoRejeicao}
+                        </div>
+                      )}
+                      {typeof h.detalhe?.conferidoObservacao === 'string' && (
+                        <div className="mt-1 text-[#7CC4BA]">
+                          Obs.: {h.detalhe.conferidoObservacao}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Selecionar para Pagamento (interno) */}
+      {modalAction === 'APRAZAR' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              changeStatus(
+                { status: 'APRAZADA', dataPrevisaoPagamento: dataPrevisao },
+                `Nota selecionada para pagamento em ${formatDateBr(dataPrevisao)}.`,
+              );
+            }}
+            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+          >
+            <h3 className="text-base font-semibold text-[#F3F4F6]">Selecionar para Pagamento</h3>
+            <p className="mt-1 text-xs text-[#9CA1AA]">
+              Controle interno do setor (não informado ao fornecedor). Informe a data prevista de pagamento.
+            </p>
+            <div className="mt-4">
+              <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
+                Data Prevista *
+              </label>
+              <input
+                type="date"
+                required
+                min={todaySaoPaulo()}
+                value={dataPrevisao}
+                onChange={(e) => setDataPrevisao(e.target.value)}
+                className={modalInputCls}
+              />
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAction(null)}
+                className="rounded-lg border border-[#2A2C32] bg-[#131416] px-4 py-2 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-[#2A6F68] px-4 py-2 text-xs font-medium text-white hover:bg-[#33827A] disabled:opacity-60"
+              >
+                {busy ? 'Salvando...' : 'Confirmar'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Em Análise */}
+      {modalAction === 'GLOSA' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              changeStatus(
+                { status: 'EM_ANALISE_GLOSA', motivo },
+                'Nota marcada como Em Análise.',
+              );
+            }}
+            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+          >
+            <h3 className="text-base font-semibold text-[#F3F4F6]">Marcar como Em Análise</h3>
+            <p className="mt-1 text-xs text-[#9CA1AA]">
+              Informe o motivo ou a referência do que será analisado nesta nota.
+            </p>
+            <textarea
+              required
+              rows={3}
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder="Ex: Conferindo itens vs folha de sala / aguardando retorno do convênio / ref. lote..."
+              className={`mt-4 ${modalInputCls}`}
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAction(null)}
+                className="rounded-lg border border-[#2A2C32] bg-[#131416] px-4 py-2 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-medium text-white hover:bg-amber-600 disabled:opacity-60"
+              >
+                {busy ? 'Salvando...' : 'Confirmar Em Análise'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Rejeição */}
+      {modalAction === 'REJEITAR' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              changeStatus(
+                { status: 'REJEITADA', motivo },
+                'Nota rejeitada e fornecedor sinalizado.',
+              );
+            }}
+            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+          >
+            <h3 className="text-base font-semibold text-[#F3F4F6]">Rejeitar Nota Fiscal</h3>
+            <p className="mt-1 text-xs text-[#9CA1AA]">
+              Informe o motivo da rejeição. Ele será exibido ao fornecedor para correção.
+            </p>
+            <textarea
+              required
+              rows={3}
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder="Ex: Divergência no valor ou na guia autorizada pelo convênio..."
+              className={`mt-4 ${modalInputCls}`}
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAction(null)}
+                className="rounded-lg border border-[#2A2C32] bg-[#131416] px-4 py-2 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-rose-700 px-4 py-2 text-xs font-medium text-white hover:bg-rose-600 disabled:opacity-60"
+              >
+                {busy ? 'Rejeitando...' : 'Confirmar Rejeição'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Pagamento */}
+      {modalAction === 'PAGAR' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              changeStatus(
+                { status: 'PAGA', dataPagamento },
+                'Pagamento registrado. Nota agora é imutável.',
+              );
+            }}
+            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+          >
+            <h3 className="text-base font-semibold text-[#F3F4F6]">Registrar Pagamento</h3>
+            <p className="mt-1 text-xs text-[#9CA1AA]">
+              Após marcada como <strong className="text-[#E6E7EA]">Paga</strong>, os dados financeiros
+              tornam-se imutáveis.
+            </p>
+            <div className="mt-4">
+              <label htmlFor="dataPagamento" className="mb-1 block text-xs font-medium text-[#9CA1AA]">
+                Data do Pagamento *
+              </label>
+              <input
+                id="dataPagamento"
+                type="date"
+                required
+                value={dataPagamento}
+                onChange={(e) => setDataPagamento(e.target.value)}
+                className={modalInputCls}
+              />
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAction(null)}
+                className="rounded-lg border border-[#2A2C32] bg-[#131416] px-4 py-2 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
+              >
+                {busy ? 'Registrando...' : 'Confirmar Pagamento'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Conferência */}
+      {modalAction === 'CONFERIR' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={handleConferirGestor}
+            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+          >
+            <h3 className="flex items-center gap-2 text-base font-semibold text-[#F3F4F6]">
+              <ShieldCheck className="h-4 w-4 text-[#5EA89E]" />
+              Marcar como Conferida
+            </h3>
+            <p className="mt-1 text-xs text-[#9CA1AA]">
+              Registra que esta nota foi revisada por <strong className="text-[#E6E7EA]">{user?.nome}</strong>{' '}
+              (visível apenas para a equipe interna).
+            </p>
+            <textarea
+              rows={3}
+              value={obsConferencia}
+              onChange={(e) => setObsConferencia(e.target.value)}
+              placeholder="Observação opcional (ex: Confirmado com a tesouraria / comprovante verificado)"
+              className={`mt-4 ${modalInputCls}`}
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAction(null)}
+                className="rounded-lg border border-[#2A2C32] bg-[#131416] px-4 py-2 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-[#2A6F68] px-4 py-2 text-xs font-medium text-white hover:bg-[#33827A] disabled:opacity-60"
+              >
+                {busy ? 'Confirmando...' : 'Marcar como Conferida'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Edição / Reenvio */}
+      {modalAction === 'EDITAR' && nota && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={handleSaveEditOrReenvio}
+            className="my-8 w-full max-w-2xl rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+          >
+            <h3 className="text-base font-semibold text-[#F3F4F6]">
+              {nota.statusPagamento === 'REJEITADA'
+                ? 'Corrigir e Reenviar Nota Rejeitada'
+                : 'Editar Nota Fiscal Pendente'}
+            </h3>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {[
+                ['hospitalLocal', 'Hospital / Unidade', 'text'],
+                ['paciente', 'Paciente', 'text'],
+                ['atendimentoCodigo', 'Atendimento', 'text'],
+                ['convenio', 'Convênio', 'text'],
+                ['numeroGuia', 'Nº Guia (opcional)', 'text'],
+                ['cirurgiao', 'Cirurgião', 'text'],
+                ['dataCirurgia', 'Data Cirurgia', 'date'],
+                ['serieNfe', 'Série NF-e', 'text'],
+                ['numeroNfe', 'Número NF-e', 'text'],
+                ['dataEmissao', 'Data Emissão', 'date'],
+                ['valorTotal', 'Valor Total (R$)', 'text'],
+                ['vencimento', 'Vencimento', 'date'],
+                ['mesReferencia', 'Mês Referência', 'month'],
+              ].map(([key, label, type]) => (
+                <div key={key}>
+                  <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">{label}</label>
+                  <input
+                    type={type}
+                    required={
+                      ![
+                        'paciente',
+                        'atendimentoCodigo',
+                        'convenio',
+                        'numeroGuia',
+                        'cirurgiao',
+                        'dataCirurgia',
+                      ].includes(key)
+                    }
+                    value={editForm[key] || ''}
+                    onChange={(e) => setEditForm((p) => ({ ...p, [key]: e.target.value }))}
+                    className={modalInputCls}
+                  />
+                </div>
+              ))}
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">Observações</label>
+                <input
+                  value={editForm.observacoes || ''}
+                  onChange={(e) => setEditForm((p) => ({ ...p, observacoes: e.target.value }))}
+                  className={modalInputCls}
+                />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAction(null)}
+                className="rounded-lg border border-[#2A2C32] bg-[#131416] px-4 py-2 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-[#2A6F68] px-4 py-2 text-xs font-medium text-white hover:bg-[#33827A] disabled:opacity-60"
+              >
+                {busy
+                  ? 'Salvando...'
+                  : nota.statusPagamento === 'REJEITADA'
+                    ? 'Reenviar para Análise'
+                    : 'Salvar Alterações'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </AppShell>
+  );
+}
