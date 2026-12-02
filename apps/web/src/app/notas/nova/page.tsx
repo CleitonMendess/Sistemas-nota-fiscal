@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, CheckCircle2, FileUp, Sparkles, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, FileUp, X } from 'lucide-react';
 import { currentMonthSaoPaulo, todaySaoPaulo } from '@opme/shared';
 import { AppShell } from '@/components/AppShell';
 import { useAuth } from '@/contexts/AuthContext';
@@ -236,34 +236,28 @@ export default function NovaNotaPage() {
         </div>
       )}
 
-      {/* Card compacto de Importação de PDF */}
-      <div className="mb-4 rounded-xl border border-dashed border-[#2A6F68]/60 bg-[#151D1C] px-4 py-3.5">
+      {/* Importação rápida de PDF (DANFE) */}
+      <div className="mb-4 rounded-xl border border-[#25272B] bg-[#18191B] px-4 py-3">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#2A6F68]/25 text-[#64B5AA] ring-1 ring-[#2A6F68]/40">
-              <FileUp className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[#F3F4F6]">
-                Importar PDF da NF-e (DANFE)
-                <Sparkles className="h-3.5 w-3.5 text-[#5EA89E]" />
-              </h2>
-              <p className="text-xs text-[#9CA1AA]">
-                Captura chave de acesso, série, nº NF-e, datas, valor total, tipo e dados clínicos do DANFE, já anexando o PDF.
-              </p>
-              <label className="mt-1.5 inline-flex cursor-pointer items-center gap-2 text-xs text-[#C9CCD1]">
-                <input
-                  type="checkbox"
-                  checked={autoImport}
-                  onChange={(e) => setAutoImport(e.target.checked)}
-                  className="rounded border-[#383B42] bg-[#131416] accent-[#2A6F68]"
-                />
-                Importar automaticamente se todos os campos obrigatórios forem capturados no PDF
-              </label>
-            </div>
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-[#F3F4F6]">
+              Importar DANFE (PDF)
+            </h2>
+            <p className="mt-0.5 text-xs text-[#7C818B]">
+              Preenche automaticamente os dados fiscais e clínicos do PDF.
+            </p>
           </div>
 
-          <div className="shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#9CA1AA] hover:text-[#E6E7EA]">
+              <input
+                type="checkbox"
+                checked={autoImport}
+                onChange={(e) => setAutoImport(e.target.checked)}
+                className="rounded border-[#383B42] bg-[#131416] accent-[#2A6F68]"
+              />
+              Importação automática
+            </label>
             <input
               ref={fileInputRef}
               type="file"
@@ -275,7 +269,7 @@ export default function NovaNotaPage() {
               type="button"
               disabled={uploadingPdf}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A6F68] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#33827A] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A6F68] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#33827A] disabled:opacity-60"
             >
               <FileUp className="h-3.5 w-3.5" />
               {uploadingPdf ? 'Lendo PDF...' : 'Selecionar PDF'}
