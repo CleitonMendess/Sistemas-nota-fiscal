@@ -543,4 +543,51 @@ describe('OPME API Integration Tests', () => {
 
     await prisma.notaFiscal.delete({ where: { id: notaBId } });
   });
+
+  it('ADMIN receives notification when FORNECEDOR adds observation', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: String(Math.floor(100000 + Math.random() * 899999)),
+        dataEmissao: hoje,
+        valorTotal: '100.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const notaId = createRes.body.id;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/observacoes`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .send({ texto: 'Aguardando conferência' })
+      .expect(201);
+
+    const naoLidas = await request(app.getHttpServer())
+      .get('/api/v1/notificacoes/nao-lidas')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(naoLidas.body.total).toBeGreaterThanOrEqual(1);
+
+    const list = await request(app.getHttpServer())
+      .get('/api/v1/notificacoes')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(list.body.data[0].mensagem).toContain('Carlos Eduardo Souza');
+    expect(list.body.meta.naoLidas).toBeGreaterThanOrEqual(1);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/notificacoes')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .expect(403);
+
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
 });
