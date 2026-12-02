@@ -20,8 +20,8 @@ export class DashboardService {
 
   async resumo(query: DashboardQuery = {}) {
     const hoje = todaySaoPaulo();
-    const hojeDate = parseDateOnly(hoje);
-    const em7DiasDate = parseDateOnly(addDaysIso(hoje, 7));
+    const cutoffVencidaDate = parseDateOnly(addDaysIso(hoje, -120));
+    const cutoffVencendo7dDate = parseDateOnly(addDaysIso(hoje, -113));
 
     // Por padrão exibe o GERAL; qualquer filtro aplicado reflete dinamicamente em todos os cards
     const baseWhere: Prisma.NotaFiscalWhereInput = {};
@@ -63,7 +63,7 @@ export class DashboardService {
       AND: [baseWhere, { statusPagamento: { in: OPEN_STATUSES } }],
     };
 
-    const [grouped, vencidasAgg, vencendoAgg, aguardandoConferencia] = await Promise.all([
+    const [grouped, vencidasAgg, vencendoAgg, pendentesNaoVencidas] = await Promise.all([
       this.prisma.notaFiscal.groupBy({
         by: ['statusPagamento'],
         where: baseWhere,
@@ -72,14 +72,17 @@ export class DashboardService {
       }),
       this.prisma.notaFiscal.aggregate({
         where: {
-          AND: [openWhere, { vencimento: { lt: hojeDate } }],
+          AND: [openWhere, { dataEmissao: { lt: cutoffVencidaDate } }],
         },
         _sum: { valorTotal: true },
         _count: { _all: true },
       }),
       this.prisma.notaFiscal.aggregate({
         where: {
-          AND: [openWhere, { vencimento: { gte: hojeDate, lte: em7DiasDate } }],
+          AND: [
+            openWhere,
+            { dataEmissao: { gte: cutoffVencidaDate, lte: cutoffVencendo7dDate } },
+          ],
         },
         _sum: { valorTotal: true },
         _count: { _all: true },
@@ -88,16 +91,8 @@ export class DashboardService {
         where: {
           AND: [
             baseWhere,
-            {
-              statusPagamento: {
-                in: [
-                  StatusPagamento.APRAZADA,
-                  StatusPagamento.EM_ANALISE_GLOSA,
-                  StatusPagamento.PAGA,
-                ],
-              },
-            },
-            { conferidoPorId: null },
+            { statusPagamento: StatusPagamento.PENDENTE },
+            { dataEmissao: { gte: cutoffVencidaDate } },
           ],
         },
       }),
@@ -141,14 +136,14 @@ export class DashboardService {
         quantidade: paga.count,
       },
       contagemPorStatus: {
-        PENDENTE: pendente.count,
+        PENDENTE: pendentesNaoVencidas,
         APROVADA: aprovada.count,
         APRAZADA: aprazada.count,
         EM_ANALISE_GLOSA: glosa.count,
         PAGA: paga.count,
         REJEITADA: rejeitada.count,
       },
-      aguardandoConferenciaGestor: aguardandoConferencia,
+      aguardandoConferenciaGestor: 0,
       alertasVencimento: {
         vencidas: {
           valor: vencidasAgg._sum.valorTotal

@@ -183,3 +183,16 @@ Na tela `/notas/[id]`, o ADMIN vê a ação **Glosa do material** nas notas em P
 A nota flagada mostra um banner **Análise com glosa** com Valor da Nota, Valor da Glosa e Valor Final a Pagar. O card financeiro repete os três valores e a listagem mostra o badge **Com glosa** ao lado do status. O FORNECEDOR não vê ação, banner, badge nem valores de glosa: é controle interno do setor OPME.
 
 Nos relatórios XLSX e PDF, o nome do paciente não aparece. Entram as colunas Valor da Nota, Valor da Glosa e Valor Final, e os totais são Total Notas, Total Glosas, Total Final, Em Aberto e Pago (estes dois pelo valor final). Se houver filtro por paciente, o sumário mostra apenas "Filtro de paciente aplicado (nome omitido)".
+
+
+## Atualizações de Fluxo OPME (02/12/2026)
+
+- **Glosa opcional por valor:** no detalhe da nota (`/notas/[id]`), marcar **Analisado com glosa** não exige valor; o campo `Valor da glosa (R$)` só é habilitado e exigido quando a caixa secundária **Inserir valor de glosa** estiver marcada.
+- **Terminologia Liquidado:** todos os rótulos de `Paga` / `Pago` em badges, filtros, indicadores da Home e relatórios (XLSX/PDF) passam a usar **Liquidado**.
+- **Unificação de Aprovação no Aprazamento:** o botão/status avulso **Aprovar** foi removido do fluxo administrativo. Ao aprazar a nota com data prevista (`APRAZADA`), ela já é considerada analisada e aprovada para pagamento. As opções `Rejeitada` e `Conferida` também foram removidas dos filtros e cards da Home (o card **A Conferir** foi substituído por **Em Análise**).
+- **Vencidas após 120 dias da emissão:** uma nota em aberto é marcada como **Vencida** apenas após 120 dias da `dataEmissao`. O badge **Pendente** aparece somente antes de vencer; após 120 dias sem mudança de status, exibe apenas **Vencida**.
+- **Notificações diárias com filtro pronto:** administradores recebem alertas diários para notas aprazadas com pagamento previsto para hoje ou amanhã (`/notas?status=APRAZADA&vencimentoStatus=APRAZADAS_PROXIMAS`) e para notas a vencer em até 7 dias (`/notas?vencimentoStatus=VENCENDO_7D`).
+- **Auto-preenchimento bloqueado e Classificação (Repasse / Venda):** ao importar o PDF da DANFE em `/notas/nova`, todos os campos extraídos são bloqueados por segurança (tanto para Fornecedor quanto para Admin), permitindo editar apenas **Código do Atendimento** e a marcação opcional **Repasse / Venda** (exibida exclusivamente no cadastro e no detalhe da nota).
+- **Histórico operacional separado:** no detalhe da nota (`/notas/[id]`), um card dedicado exibe quem inseriu a nota e quem alterou o atendimento ou a classificação **Repasse / Venda**, sem misturar com o histórico de status.
+- **Parser DANFE aprimorado:** leitura multi-padrão do nome do paciente no rodapé (incluindo parênteses sem dois-pontos e nomes de bancos colados ao sobrenome), fallback para **Estoque** quando ausente, e limpeza inteligente de códigos colados e metadados (`Lote`, `Vencimento`, `Anvisa`, `Marca`) nos nomes dos materiais.
+- **Limite de usuários por fornecedor:** cada CNPJ de fornecedor pode possuir no máximo 2 usuários ativos simultaneamente.

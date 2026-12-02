@@ -16,6 +16,12 @@ export const TipoNota = {
 } as const;
 export type TipoNota = (typeof TipoNota)[keyof typeof TipoNota];
 
+export const ClassificacaoNota = {
+  REPASSE: 'REPASSE',
+  VENDA: 'VENDA',
+} as const;
+export type ClassificacaoNota = (typeof ClassificacaoNota)[keyof typeof ClassificacaoNota];
+
 export const StatusPagamento = {
   PENDENTE: 'PENDENTE',
   APROVADA: 'APROVADA',

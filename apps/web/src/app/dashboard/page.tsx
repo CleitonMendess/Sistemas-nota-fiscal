@@ -467,28 +467,29 @@ export default function HomeDashboardPage() {
           <button
             type="button"
             onClick={() => {
-              setConferida((c) => (c === 'nao' ? '' : 'nao'));
+              setStatus((s) => (s === 'EM_ANALISE_GLOSA' ? '' : 'EM_ANALISE_GLOSA'));
+              setVencimentoStatus('');
               setPage(1);
             }}
             className={`flex items-center justify-between px-4 py-3 text-left transition hover:bg-[#FAF9F6] dark:hover:bg-[#1F2125] ${
-              conferida === 'nao'
+              status === 'EM_ANALISE_GLOSA'
                 ? 'bg-[#FAF9F6] ring-1 ring-inset ring-slate-400 dark:bg-[#23252A] dark:ring-[#4A4E57]'
                 : ''
             }`}
           >
             <div>
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-[#8E939E]">
-                <span className="h-1.5 w-1.5 rounded-full bg-teal-500/75" />
-                A Conferir
+                <span className="h-1.5 w-1.5 rounded-full bg-orange-400/85" />
+                Em Análise
               </div>
               <div className="mt-0.5 flex items-baseline gap-2 tabular-nums">
                 <span className="text-xl font-semibold text-[#18181B] dark:text-[#F1F2F4]">
-                  {loading || !resumo ? '...' : resumo.aguardandoConferenciaGestor}
+                  {loading || !resumo ? '...' : resumo.contagemPorStatus.EM_ANALISE_GLOSA}
                 </span>
-                <span className="text-xs text-slate-500 dark:text-[#8E939E]">para revisão</span>
+                <span className="text-xs text-slate-500 dark:text-[#8E939E]">em verificação</span>
               </div>
             </div>
-            <ShieldCheck className="h-4 w-4 shrink-0 text-slate-400 dark:text-[#5F646E]" />
+            <Clock className="h-4 w-4 shrink-0 text-slate-400 dark:text-[#5F646E]" />
           </button>
 
           <button
@@ -536,7 +537,7 @@ export default function HomeDashboardPage() {
 
           <div className="px-4 py-3">
             <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-[#8E939E]">
-              <span>Pago</span>
+              <span>Liquidado</span>
               <CheckCircle2 className="h-3.5 w-3.5 text-slate-400 dark:text-[#5F646E]" />
             </div>
             <div className="mt-0.5 text-base font-semibold tabular-nums text-[#18181B] dark:text-[#F1F2F4]">
@@ -601,11 +602,9 @@ export default function HomeDashboardPage() {
         >
           <option value="">Todos os status</option>
           <option value="PENDENTE">Pendente</option>
-          <option value="APROVADA">Aprovada</option>
           <option value="APRAZADA">Selecionada p/ pgto</option>
           <option value="EM_ANALISE_GLOSA">Em Análise</option>
-          <option value="PAGA">Paga</option>
-          <option value="REJEITADA">Rejeitada</option>
+          <option value="PAGA">Liquidado</option>
         </select>
 
         <input

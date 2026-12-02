@@ -62,6 +62,14 @@ function NotasRelatorioContent() {
   const [showReports, setShowReports] = useState(false);
 
   const importedNfe = searchParams.get('imported');
+  const qsStatus = searchParams.get('status') || '';
+  const qsVencimentoStatus = searchParams.get('vencimentoStatus') || '';
+
+  useEffect(() => {
+    setStatus(qsStatus);
+    setVencimentoStatus(qsVencimentoStatus);
+    setPage(1);
+  }, [qsStatus, qsVencimentoStatus]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -335,7 +343,7 @@ function NotasRelatorioContent() {
                         Resumo por fornecedor
                       </div>
                       <div className="text-xs text-slate-500 dark:text-[#8E939E]">
-                        Consolidado de quantidade, valor em aberto e pago agrupado por empresa
+                        Consolidado de quantidade, valor em aberto e liquidado agrupado por empresa
                       </div>
                     </div>
                   </div>
@@ -471,30 +479,10 @@ function NotasRelatorioContent() {
           >
             <option value="">Todos os status</option>
             <option value="PENDENTE">Pendente</option>
-            <option value="APROVADA">Aprovada</option>
-            {user?.perfil === 'ADMIN' && (
-              <option value="APRAZADA">Selecionada p/ pgto</option>
-            )}
+            <option value="APRAZADA">Selecionada p/ pgto</option>
             <option value="EM_ANALISE_GLOSA">Em Análise</option>
-            <option value="PAGA">Paga</option>
-            <option value="REJEITADA">Rejeitada</option>
+            <option value="PAGA">Liquidado</option>
           </select>
-
-          {user?.perfil === 'ADMIN' && (
-            <select
-              aria-label="Conferência"
-              value={conferida}
-              onChange={(e) => {
-                setConferida(e.target.value);
-                setPage(1);
-              }}
-              className="rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-            >
-              <option value="">Conferência (Todas)</option>
-              <option value="sim">Conferidas</option>
-              <option value="nao">A conferir</option>
-            </select>
-          )}
         </div>
 
         <div className="grid gap-2 border-t border-[#25272B] pt-2 sm:grid-cols-3 lg:grid-cols-6">

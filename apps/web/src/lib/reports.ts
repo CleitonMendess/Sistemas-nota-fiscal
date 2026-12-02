@@ -29,7 +29,7 @@ const STATUS_LABELS: Record<string, string> = {
   APROVADA: 'Aprovada',
   APRAZADA: 'Selecionada p/ pgto',
   EM_ANALISE_GLOSA: 'Em Análise',
-  PAGA: 'Paga',
+  PAGA: 'Liquidado',
   REJEITADA: 'Rejeitada',
 };
 
@@ -230,7 +230,7 @@ export function exportResumoFornecedoresXlsx(notas: ReportNotaItem[]) {
       Fornecedor: safeCell(r.fornecedor),
       'Qtd. Notas': r.qtd,
       'Em Aberto (R$)': Number(r.aberto.toFixed(2)),
-      'Pago (R$)': Number(r.pago.toFixed(2)),
+      'Liquidado (R$)': Number(r.pago.toFixed(2)),
       'Total Geral (R$)': Number(r.total.toFixed(2)),
     }));
 
@@ -333,7 +333,7 @@ export function buildNotasReportHtml(
     <div class="sum-box"><div class="lbl">Total Final</div><div class="val" style="color:#047857;">${escapeHtml(centsToBrl(totals.totalFinalCents))}</div></div>`
       : ''}
     <div class="sum-box"><div class="lbl">Em Aberto</div><div class="val">${escapeHtml(centsToBrl(totals.totalAbertoCents))}</div></div>
-    <div class="sum-box"><div class="lbl">Pago</div><div class="val" style="color:#047857;">${escapeHtml(centsToBrl(totals.totalPagoCents))}</div></div>
+    <div class="sum-box"><div class="lbl">Liquidado</div><div class="val" style="color:#047857;">${escapeHtml(centsToBrl(totals.totalPagoCents))}</div></div>
   </div>
   <table>
     <thead>

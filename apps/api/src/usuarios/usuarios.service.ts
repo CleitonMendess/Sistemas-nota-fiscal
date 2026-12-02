@@ -84,6 +84,28 @@ export class UsuariosService {
           ],
         );
       }
+
+      const activeFornecedorUsers = await this.prisma.usuario.count({
+        where: {
+          perfil: Perfil.FORNECEDOR,
+          empresaId: input.empresaId!,
+          ativo: true,
+        },
+      });
+      if (activeFornecedorUsers >= 2) {
+        throw new AppException(
+          'MAX_USUARIOS_FORNECEDOR',
+          'Limite máximo de 2 usuários ativos por CNPJ de fornecedor atingido.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          [
+            {
+              field: 'empresaId',
+              code: 'MAX_USUARIOS_FORNECEDOR',
+              message: 'Este CNPJ de fornecedor já possui 2 usuários ativos.',
+            },
+          ],
+        );
+      }
     }
 
     const senhaHash = await bcrypt.hash(input.senha, 10);
@@ -155,6 +177,23 @@ export class UsuariosService {
         throw new AppException(
           'LAST_ADMIN',
           'Não é possível inativar o último administrador ativo do sistema.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
+    }
+
+    if (input.ativo && !usuario.ativo && usuario.perfil === Perfil.FORNECEDOR && usuario.empresaId) {
+      const activeFornecedorUsers = await this.prisma.usuario.count({
+        where: {
+          perfil: Perfil.FORNECEDOR,
+          empresaId: usuario.empresaId,
+          ativo: true,
+        },
+      });
+      if (activeFornecedorUsers >= 2) {
+        throw new AppException(
+          'MAX_USUARIOS_FORNECEDOR',
+          'Limite máximo de 2 usuários ativos por CNPJ de fornecedor atingido.',
           HttpStatus.UNPROCESSABLE_ENTITY,
         );
       }

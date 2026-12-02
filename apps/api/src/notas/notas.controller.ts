@@ -117,6 +117,11 @@ export class NotasController {
     return this.service.getHistory(id, user);
   }
 
+  @Get(':id/historico-operacional')
+  operationalHistory(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.getOperationalHistory(id, user);
+  }
+
   @Get(':id/observacoes')
   observacoes(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.service.listObservacoes(id, user);

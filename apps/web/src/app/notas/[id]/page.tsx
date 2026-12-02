@@ -38,6 +38,7 @@ interface NotaDetail {
   dataCirurgia: string | null;
   cirurgiao: string | null;
   tipoNota: 'VENDA_DIRETA' | 'REMESSA';
+  classificacaoNota: 'REPASSE' | 'VENDA' | null;
   serieNfe: string;
   numeroNfe: string;
   chaveAcesso: string | null;
@@ -110,6 +111,7 @@ export default function NotaDetailPage() {
 
   const [nota, setNota] = useState<NotaDetail | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [opHistory, setOpHistory] = useState<HistoryEntry[]>([]);
   const [observacoes, setObservacoes] = useState<ObservacaoResumo[]>([]);
   const [obsTexto, setObsTexto] = useState('');
   const [sendingObs, setSendingObs] = useState(false);
@@ -123,6 +125,7 @@ export default function NotaDetailPage() {
   >(null);
   const [motivo, setMotivo] = useState('');
   const [glosaFlag, setGlosaFlag] = useState(false);
+  const [glosaInserirValor, setGlosaInserirValor] = useState(false);
   const [glosaValor, setGlosaValor] = useState('');
   const [dataPagamento, setDataPagamento] = useState(todaySaoPaulo());
   const [dataPrevisao, setDataPrevisao] = useState(todaySaoPaulo());
@@ -134,13 +137,15 @@ export default function NotaDetailPage() {
     setLoading(true);
     setNotFound(false);
     try {
-      const [n, h, o] = await Promise.all([
+      const [n, h, oh, o] = await Promise.all([
         apiFetch<NotaDetail>(`/notas/${id}`),
         apiFetch<{ data: HistoryEntry[] }>(`/notas/${id}/historico`),
+        apiFetch<{ data: HistoryEntry[] }>(`/notas/${id}/historico-operacional`),
         apiFetch<{ data: ObservacaoResumo[] }>(`/notas/${id}/observacoes`),
       ]);
       setNota(n);
       setHistory(h.data);
+      setOpHistory(oh.data);
       setObservacoes(o.data);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -168,6 +173,7 @@ export default function NotaDetailPage() {
       dataCirurgia: nota.dataCirurgia || '',
       cirurgiao: nota.cirurgiao || '',
       tipoNota: nota.tipoNota,
+      classificacaoNota: nota.classificacaoNota || '',
       serieNfe: nota.serieNfe,
       numeroNfe: nota.numeroNfe,
       chaveAcesso: nota.chaveAcesso || '',
@@ -253,6 +259,7 @@ export default function NotaDetailPage() {
     if (editForm.numeroGuia?.trim()) payload.numeroGuia = editForm.numeroGuia.trim();
     if (editForm.chaveAcesso?.trim()) payload.chaveAcesso = editForm.chaveAcesso.trim();
     if (editForm.observacoes?.trim()) payload.observacoes = editForm.observacoes.trim();
+    payload.classificacaoNota = editForm.classificacaoNota || null;
 
     try {
       if (nota.statusPagamento === 'REJEITADA') {
@@ -315,12 +322,15 @@ export default function NotaDetailPage() {
     setBusy(true);
     setFeedback(null);
     try {
+      const body: Record<string, unknown> = glosaFlag
+        ? glosaInserirValor && glosaValor.trim()
+          ? { analisadaComGlosa: true, valorGlosa: glosaValor.replace(',', '.') }
+          : { analisadaComGlosa: true }
+        : { analisadaComGlosa: false };
       await apiFetch(`/notas/${nota.id}/glosa`, {
         method: 'PATCH',
         ifMatch: nota.versao,
-        body: glosaFlag
-          ? { analisadaComGlosa: true, valorGlosa: glosaValor.replace(',', '.') }
-          : { analisadaComGlosa: false },
+        body,
       });
       setModalAction(null);
       setFeedback({
@@ -434,21 +444,6 @@ export default function NotaDetailPage() {
                 nota.statusPagamento !== 'PAGA' &&
                 nota.statusPagamento !== 'REJEITADA' && (
                   <>
-                    {nota.statusPagamento !== 'APROVADA' && (
-                      <button
-                        disabled={busy}
-                        onClick={() => {
-                          if (window.confirm('Confirmar aprovação desta nota fiscal OPME?')) {
-                            changeStatus({ status: 'APROVADA' }, 'Nota aprovada com sucesso.');
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-sky-900/60 bg-sky-950/40 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-950/70 disabled:opacity-60"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Aprovar
-                      </button>
-                    )}
-
                     <button
                       disabled={busy}
                       onClick={() => {
@@ -460,7 +455,7 @@ export default function NotaDetailPage() {
                       <CalendarClock className="h-3.5 w-3.5" />
                       {nota.statusPagamento === 'APRAZADA'
                         ? 'Alterar Previsão'
-                        : 'Selecionar p/ Pgto'}
+                        : 'Aprazar p/ Pgto'}
                     </button>
 
                     {user?.perfil === 'ADMIN' && nota.statusPagamento !== 'EM_ANALISE_GLOSA' && (
@@ -481,23 +476,15 @@ export default function NotaDetailPage() {
                         className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-900/60 bg-emerald-950/40 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-950/70 disabled:opacity-60"
                       >
                         <CreditCard className="h-3.5 w-3.5" />
-                        Marcar como Paga
+                        Marcar como Liquidado
                       </button>
                     )}
 
                     <button
                       disabled={busy}
-                      onClick={() => setModalAction('REJEITAR')}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-900/60 bg-rose-950/35 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-950/65 disabled:opacity-60"
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      Rejeitar
-                    </button>
-
-                    <button
-                      disabled={busy}
                       onClick={() => {
                         setGlosaFlag(nota.analisadaComGlosa);
+                        setGlosaInserirValor(Boolean(nota.valorGlosa));
                         setGlosaValor(nota.valorGlosa || '');
                         setModalAction('GLOSA_MATERIAL');
                       }}
@@ -508,20 +495,6 @@ export default function NotaDetailPage() {
                     </button>
                   </>
                 )}
-
-              {canGestorConferir && (
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setObsConferencia(nota.conferidoObservacao || '');
-                    setModalAction('CONFERIR');
-                  }}
-                  className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-[#2A6F68] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#33827A] disabled:opacity-60"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {nota.conferidoPor ? 'Atualizar conferência' : 'Marcar como conferida'}
-                </button>
-              )}
             </div>
           </div>
 
@@ -595,37 +568,43 @@ export default function NotaDetailPage() {
             </div>
           )}
 
-          {user?.perfil === 'ADMIN' && nota.analisadaComGlosa && nota.valorGlosa && (
+          {user?.perfil === 'ADMIN' && nota.analisadaComGlosa && (
             <div className="flex items-start gap-3 rounded-xl border border-amber-900/50 bg-amber-950/25 p-4">
               <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
               <div className="w-full">
                 <div className="text-xs font-semibold text-amber-200">Análise com glosa</div>
-                <div className="mt-2 grid gap-3 text-xs sm:grid-cols-3">
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
-                      Valor da Nota
+                {nota.valorGlosa ? (
+                  <div className="mt-2 grid gap-3 text-xs sm:grid-cols-3">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
+                        Valor da Nota
+                      </div>
+                      <div className="mt-0.5 font-semibold tabular-nums text-amber-100">
+                        {formatCurrencyBr(nota.valorTotal)}
+                      </div>
                     </div>
-                    <div className="mt-0.5 font-semibold tabular-nums text-amber-100">
-                      {formatCurrencyBr(nota.valorTotal)}
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
+                        Valor da Glosa
+                      </div>
+                      <div className="mt-0.5 font-semibold tabular-nums text-amber-300">
+                        {formatCurrencyBr(nota.valorGlosa)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
+                        Valor Final a Pagar
+                      </div>
+                      <div className="mt-0.5 font-semibold tabular-nums text-emerald-300">
+                        {formatCurrencyBr(nota.valorFinal)}
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
-                      Valor da Glosa
-                    </div>
-                    <div className="mt-0.5 font-semibold tabular-nums text-amber-300">
-                      {formatCurrencyBr(nota.valorGlosa)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wide text-amber-300/70">
-                      Valor Final a Pagar
-                    </div>
-                    <div className="mt-0.5 font-semibold tabular-nums text-emerald-300">
-                      {formatCurrencyBr(nota.valorFinal)}
-                    </div>
-                  </div>
-                </div>
+                ) : (
+                  <p className="mt-1 text-xs text-amber-300/80">
+                    Marcada como analisada com glosa (sem valor de desconto informado).
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -730,6 +709,14 @@ export default function NotaDetailPage() {
                       {nota.tipoNota === 'REMESSA' ? 'Remessa em Consignação' : 'Venda Direta'}
                     </dd>
                   </div>
+                  {nota.classificacaoNota && (
+                    <div>
+                      <dt className="text-xs text-[#7C818B]">Classificação</dt>
+                      <dd className="mt-0.5 text-sm font-medium text-[#E6E7EA]">
+                        {nota.classificacaoNota === 'REPASSE' ? 'Repasse' : 'Venda'}
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-xs text-[#7C818B]">Data de Emissão</dt>
                     <dd className="mt-0.5 text-sm text-[#D1D5DB] tabular-nums">
@@ -737,7 +724,7 @@ export default function NotaDetailPage() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[#7C818B]">Data do Pagamento</dt>
+                    <dt className="text-xs text-[#7C818B]">Data da Liquidação</dt>
                     <dd className="mt-0.5 text-sm font-medium text-emerald-400 tabular-nums">
                       {formatDateBr(nota.dataPagamento)}
                     </dd>
@@ -942,12 +929,13 @@ export default function NotaDetailPage() {
               </div>
             </div>
 
-            {/* Histórico */}
-            <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
-              <div className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
-                <History className="h-3.5 w-3.5" />
-                Histórico
-              </div>
+            {/* Coluna direita: Histórico de status + Histórico separado de inserção/edição */}
+            <div className="space-y-5">
+              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
+                <div className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
+                  <History className="h-3.5 w-3.5" />
+                  Histórico
+                </div>
               {history.length === 0 ? (
                 <p className="text-xs text-[#7C818B]">Nenhum evento registrado.</p>
               ) : (
@@ -1007,6 +995,81 @@ export default function NotaDetailPage() {
                   ))}
                 </ol>
               )}
+              </div>
+
+              {/* Histórico separado: Inserção & Edições de Atendimento / Repasse·Venda */}
+              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
+                <div className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
+                  <History className="h-3.5 w-3.5 text-[#5EA89E]" />
+                  Inserção &amp; Edições (Atendimento / Repasse·Venda)
+                </div>
+                {opHistory.length === 0 ? (
+                  <p className="text-xs text-[#7C818B]">Nenhum registro de inserção/edição.</p>
+                ) : (
+                  <ol className="space-y-4">
+                    {opHistory.map((h) => {
+                      const fmtClass = (v: unknown) =>
+                        v === 'REPASSE' ? 'Repasse' : v === 'VENDA' ? 'Venda' : 'Não informado';
+                      return (
+                        <li key={h.id} className="border-l border-[#2A6F68]/50 pl-3 text-xs">
+                          <div className="font-medium text-[#E6E7EA]">
+                            {h.acao === 'NOTA_INSERCAO_REGISTRO'
+                              ? 'Nota inserida'
+                              : 'Atendimento / Classificação editada'}
+                          </div>
+                          <div className="mt-0.5 text-[#7C818B]">
+                            {h.usuario.nome} ({h.usuario.perfil === 'ADMIN' ? 'Admin' : 'Fornecedor'}) ·{' '}
+                            {new Date(h.criadoEm).toLocaleString('pt-BR', {
+                              timeZone: 'America/Sao_Paulo',
+                            })}
+                          </div>
+                          {h.acao === 'NOTA_INSERCAO_REGISTRO' ? (
+                            <div className="mt-1 space-y-0.5 text-[#9CA1AA]">
+                              <div>
+                                Atendimento:{' '}
+                                <strong className="font-mono text-[#E6E7EA]">
+                                  {typeof h.detalhe?.atendimentoCodigo === 'string' && h.detalhe.atendimentoCodigo
+                                    ? h.detalhe.atendimentoCodigo
+                                    : '—'}
+                                </strong>
+                              </div>
+                              <div>
+                                Classificação:{' '}
+                                <strong className="text-[#E6E7EA]">
+                                  {fmtClass(h.detalhe?.classificacaoNota)}
+                                </strong>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="mt-1 space-y-0.5 text-[#9CA1AA]">
+                              {'atendimentoNovo' in (h.detalhe ?? {}) && (
+                                <div>
+                                  Atendimento:{' '}
+                                  <span className="font-mono">
+                                    {(h.detalhe?.atendimentoAnterior as string) || '—'}
+                                  </span>{' '}
+                                  →{' '}
+                                  <strong className="font-mono text-[#E6E7EA]">
+                                    {(h.detalhe?.atendimentoNovo as string) || '—'}
+                                  </strong>
+                                </div>
+                              )}
+                              {'classificacaoNova' in (h.detalhe ?? {}) && (
+                                <div>
+                                  Classificação: {fmtClass(h.detalhe?.classificacaoAnterior)} →{' '}
+                                  <strong className="text-[#E6E7EA]">
+                                    {fmtClass(h.detalhe?.classificacaoNova)}
+                                  </strong>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1025,9 +1088,9 @@ export default function NotaDetailPage() {
             }}
             className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
           >
-            <h3 className="text-base font-semibold text-[#F3F4F6]">Selecionar para Pagamento</h3>
+            <h3 className="text-base font-semibold text-[#F3F4F6]">Aprazar para Pagamento</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
-              Controle interno do setor (não informado ao fornecedor). Informe a data prevista de pagamento.
+              Confirma que a nota foi analisada/aprovada e define a data prevista de pagamento (controle interno).
             </p>
             <div className="mt-4">
               <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
@@ -1116,8 +1179,8 @@ export default function NotaDetailPage() {
           >
             <h3 className="text-base font-semibold text-[#F3F4F6]">Glosa do Material</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
-              Marque quando a nota foi analisada com glosa e informe o valor descontado. O valor
-              final a pagar é calculado automaticamente.
+              Marque quando a nota foi analisada com glosa. Opcionalmente, marque para informar o
+              valor descontado.
             </p>
             <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-[#E6E7EA]">
               <input
@@ -1125,30 +1188,48 @@ export default function NotaDetailPage() {
                 checked={glosaFlag}
                 onChange={(e) => {
                   setGlosaFlag(e.target.checked);
-                  if (!e.target.checked) setGlosaValor('');
+                  if (!e.target.checked) {
+                    setGlosaInserirValor(false);
+                    setGlosaValor('');
+                  }
                 }}
                 className="h-4 w-4 accent-amber-600"
               />
               Analisado com glosa
             </label>
-            <div className="mt-3">
-              <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
-                Valor da glosa (R$)
+            {glosaFlag && (
+              <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-[#D1D5DB]">
+                <input
+                  type="checkbox"
+                  checked={glosaInserirValor}
+                  onChange={(e) => {
+                    setGlosaInserirValor(e.target.checked);
+                    if (!e.target.checked) setGlosaValor('');
+                  }}
+                  className="h-4 w-4 accent-amber-600"
+                />
+                Inserir valor de glosa
               </label>
-              <input
-                type="text"
-                inputMode="decimal"
-                disabled={!glosaFlag}
-                required={glosaFlag}
-                value={glosaValor}
-                onChange={(e) => setGlosaValor(e.target.value)}
-                placeholder="0,00"
-                className={`${modalInputCls} disabled:cursor-not-allowed disabled:opacity-50`}
-              />
-            </div>
-            <p className="mt-2 text-[11px] text-[#7C818B]">
-              Valor final a pagar = valor da nota − valor da glosa
-            </p>
+            )}
+            {glosaFlag && glosaInserirValor && (
+              <div className="mt-3">
+                <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
+                  Valor da glosa (R$) *
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={glosaValor}
+                  onChange={(e) => setGlosaValor(e.target.value)}
+                  placeholder="0,00"
+                  className={modalInputCls}
+                />
+                <p className="mt-1.5 text-[11px] text-[#7C818B]">
+                  Valor final a pagar = valor da nota − valor da glosa
+                </p>
+              </div>
+            )}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
@@ -1222,19 +1303,19 @@ export default function NotaDetailPage() {
               e.preventDefault();
               changeStatus(
                 { status: 'PAGA', dataPagamento },
-                'Pagamento registrado. Nota agora é imutável.',
+                'Liquidação registrada. Nota agora é imutável.',
               );
             }}
             className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
           >
-            <h3 className="text-base font-semibold text-[#F3F4F6]">Registrar Pagamento</h3>
+            <h3 className="text-base font-semibold text-[#F3F4F6]">Registrar Liquidação</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
-              Após marcada como <strong className="text-[#E6E7EA]">Paga</strong>, os dados financeiros
+              Após marcada como <strong className="text-[#E6E7EA]">Liquidado</strong>, os dados financeiros
               tornam-se imutáveis.
             </p>
             <div className="mt-4">
               <label htmlFor="dataPagamento" className="mb-1 block text-xs font-medium text-[#9CA1AA]">
-                Data do Pagamento *
+                Data da Liquidação *
               </label>
               <input
                 id="dataPagamento"
@@ -1258,7 +1339,7 @@ export default function NotaDetailPage() {
                 disabled={busy}
                 className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
               >
-                {busy ? 'Registrando...' : 'Confirmar Pagamento'}
+                {busy ? 'Registrando...' : 'Confirmar Liquidação'}
               </button>
             </div>
           </form>
@@ -1355,6 +1436,41 @@ export default function NotaDetailPage() {
                   />
                 </div>
               ))}
+              <div className="sm:col-span-2">
+                <span className="mb-1 block text-xs font-medium text-[#9CA1AA]">
+                  Classificação (opcional — Repasse ou Venda)
+                </span>
+                <div className="flex flex-wrap items-center gap-4 rounded-lg border border-[#2A2C32] bg-[#131416] px-3 py-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#E6E7EA]">
+                    <input
+                      type="checkbox"
+                      checked={editForm.classificacaoNota === 'REPASSE'}
+                      onChange={(e) =>
+                        setEditForm((p) => ({
+                          ...p,
+                          classificacaoNota: e.target.checked ? 'REPASSE' : '',
+                        }))
+                      }
+                      className="h-4 w-4 accent-[#2A6F68]"
+                    />
+                    Repasse
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#E6E7EA]">
+                    <input
+                      type="checkbox"
+                      checked={editForm.classificacaoNota === 'VENDA'}
+                      onChange={(e) =>
+                        setEditForm((p) => ({
+                          ...p,
+                          classificacaoNota: e.target.checked ? 'VENDA' : '',
+                        }))
+                      }
+                      className="h-4 w-4 accent-[#2A6F68]"
+                    />
+                    Venda
+                  </label>
+                </div>
+              </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">Observações</label>
                 <input

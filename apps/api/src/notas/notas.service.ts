@@ -299,6 +299,7 @@ export class NotasService {
           dataCirurgia: input.dataCirurgia ? parseDateOnly(input.dataCirurgia) : null,
           cirurgiao: input.cirurgiao ?? null,
           tipoNota: input.tipoNota,
+          classificacaoNota: input.classificacaoNota ?? null,
           serieNfe: input.serieNfe,
           numeroNfe: input.numeroNfe,
           chaveAcesso: input.chaveAcesso ?? null,
@@ -334,6 +335,22 @@ export class NotasService {
             numeroNfe: created.numeroNfe,
             statusInicial: created.statusPagamento,
             ...(created.pdfOriginalName ? { pdfOriginalName: created.pdfOriginalName } : {}),
+          },
+          ip,
+        },
+        tx,
+      );
+
+      await this.audit.log(
+        {
+          usuarioId: actor.id,
+          empresaId: fornecedorId,
+          acao: 'NOTA_INSERCAO_REGISTRO',
+          entidade: 'NotaFiscal',
+          entidadeId: created.id,
+          detalhe: {
+            atendimentoCodigo: input.atendimentoCodigo ?? null,
+            classificacaoNota: input.classificacaoNota ?? null,
           },
           ip,
         },
@@ -388,13 +405,7 @@ export class NotasService {
     }
 
     if (query.status) {
-      if (actor.perfil === Perfil.FORNECEDOR && query.status === StatusPagamento.APROVADA) {
-        where.statusPagamento = { in: [StatusPagamento.APROVADA, StatusPagamento.APRAZADA] };
-      } else if (actor.perfil === Perfil.FORNECEDOR && query.status === StatusPagamento.APRAZADA) {
-        where.statusPagamento = StatusPagamento.APROVADA;
-      } else {
-        where.statusPagamento = query.status;
-      }
+      where.statusPagamento = query.status;
     }
     if (query.mesReferencia) where.mesReferencia = query.mesReferencia;
     if (query.tipo) where.tipoNota = query.tipo;
@@ -418,14 +429,31 @@ export class NotasService {
     }
 
     const hoje = todaySaoPaulo();
+    const cutoffVencidaIso = addDaysIso(hoje, -120);
+    const cutoffVencendo7dIso = addDaysIso(hoje, -113);
+    const amanhaIso = addDaysIso(hoje, 1);
+
+    if (query.status === StatusPagamento.PENDENTE && !query.vencimentoStatus) {
+      where.dataEmissao = {
+        ...(where.dataEmissao && typeof where.dataEmissao === 'object' ? where.dataEmissao : {}),
+        gte: parseDateOnly(cutoffVencidaIso),
+      };
+    }
+
     if (query.vencimentoStatus === 'VENCIDAS') {
       where.statusPagamento = { in: OPEN_STATUSES };
-      where.vencimento = { lt: parseDateOnly(hoje) };
+      where.dataEmissao = { lt: parseDateOnly(cutoffVencidaIso) };
     } else if (query.vencimentoStatus === 'VENCENDO_7D') {
       where.statusPagamento = { in: OPEN_STATUSES };
-      where.vencimento = {
+      where.dataEmissao = {
+        gte: parseDateOnly(cutoffVencidaIso),
+        lte: parseDateOnly(cutoffVencendo7dIso),
+      };
+    } else if (query.vencimentoStatus === 'APRAZADAS_PROXIMAS') {
+      where.statusPagamento = StatusPagamento.APRAZADA;
+      where.dataPrevisaoPagamento = {
         gte: parseDateOnly(hoje),
-        lte: parseDateOnly(addDaysIso(hoje, 7)),
+        lte: parseDateOnly(amanhaIso),
       };
     }
 
@@ -480,16 +508,13 @@ export class NotasService {
       criadoEm: Date;
     }) => {
       const vencIso = toIsoDate(n.vencimento)!;
+      const emissaoIso = toIsoDate(n.dataEmissao)!;
       const emAberto = OPEN_STATUSES.includes(n.statusPagamento);
       const pacienteRaw = n.paciente ? this.crypto.decrypt(n.paciente) : null;
       const pacientePlain = this.pdfParser.cleanPatientName(pacienteRaw) ?? pacienteRaw;
       const convenioClean = this.pdfParser.cleanConvenio(n.convenio) ?? n.convenio;
       const isFornecedor = actor.perfil === Perfil.FORNECEDOR;
-      // Aprazamento (selecionada p/ pagamento) e conferência interna são visíveis apenas para a equipe OPME (ADMIN)
-      const visibleStatus =
-        isFornecedor && n.statusPagamento === StatusPagamento.APRAZADA
-          ? StatusPagamento.APROVADA
-          : n.statusPagamento;
+      const visibleStatus = n.statusPagamento;
       return {
         id: n.id,
         serieNfe: n.serieNfe,
@@ -514,7 +539,7 @@ export class NotasService {
             : n.valorTotal
         ).toFixed(2),
         vencimento: vencIso,
-        vencida: emAberto && vencIso < hoje,
+        vencida: emAberto && emissaoIso < cutoffVencidaIso,
         mesReferencia: n.mesReferencia,
         statusPagamento: visibleStatus,
         dataPrevisaoPagamento: isFornecedor ? null : toIsoDate(n.dataPrevisaoPagamento),
@@ -642,13 +667,12 @@ export class NotasService {
     ]);
 
     const hoje = todaySaoPaulo();
+    const cutoffVencidaIso = addDaysIso(hoje, -120);
     const vencIso = toIsoDate(nota.vencimento)!;
+    const emissaoIso = toIsoDate(nota.dataEmissao)!;
     const emAberto = OPEN_STATUSES.includes(nota.statusPagamento);
     const isFornecedor = actor.perfil === Perfil.FORNECEDOR;
-    const visibleStatus =
-      isFornecedor && nota.statusPagamento === StatusPagamento.APRAZADA
-        ? StatusPagamento.APROVADA
-        : nota.statusPagamento;
+    const visibleStatus = nota.statusPagamento;
 
     const itens =
       pdfItems.length > 0
@@ -667,6 +691,7 @@ export class NotasService {
       dataCirurgia: toIsoDate(nota.dataCirurgia),
       cirurgiao: nota.cirurgiao,
       tipoNota: nota.tipoNota,
+      classificacaoNota: nota.classificacaoNota,
       serieNfe: nota.serieNfe,
       numeroNfe: nota.numeroNfe,
       chaveAcesso: nota.chaveAcesso,
@@ -682,7 +707,7 @@ export class NotasService {
           : nota.valorTotal
       ).toFixed(2),
       vencimento: vencIso,
-      vencida: emAberto && vencIso < hoje,
+      vencida: emAberto && emissaoIso < cutoffVencidaIso,
       mesReferencia: nota.mesReferencia,
       statusPagamento: visibleStatus,
       motivoRejeicao: nota.motivoRejeicao,
@@ -719,8 +744,17 @@ export class NotasService {
         acao: {
           notIn:
             actor.perfil === Perfil.FORNECEDOR
-              ? ['NOTA_SENSIVEL_ACESSADA', 'NOTA_CONFERIDA_GESTOR']
-              : ['NOTA_SENSIVEL_ACESSADA'],
+              ? [
+                  'NOTA_SENSIVEL_ACESSADA',
+                  'NOTA_CONFERIDA_GESTOR',
+                  'NOTA_INSERCAO_REGISTRO',
+                  'NOTA_ATENDIMENTO_CLASSIFICACAO_EDITADA',
+                ]
+              : [
+                  'NOTA_SENSIVEL_ACESSADA',
+                  'NOTA_INSERCAO_REGISTRO',
+                  'NOTA_ATENDIMENTO_CLASSIFICACAO_EDITADA',
+                ],
         },
       },
       orderBy: { criadoEm: 'desc' },
@@ -744,6 +778,43 @@ export class NotasService {
         : entries;
 
     return { data: filtered };
+  }
+
+  async getOperationalHistory(id: string, actor: AuthUser) {
+    const nota = await this.prisma.notaFiscal.findUnique({
+      where: { id },
+      select: { id: true, fornecedorId: true },
+    });
+
+    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    const entries = await this.prisma.auditoria.findMany({
+      where: {
+        entidade: 'NotaFiscal',
+        entidadeId: id,
+        acao: {
+          in: ['NOTA_INSERCAO_REGISTRO', 'NOTA_ATENDIMENTO_CLASSIFICACAO_EDITADA'],
+        },
+      },
+      orderBy: { criadoEm: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        acao: true,
+        detalhe: true,
+        criadoEm: true,
+        usuario: { select: { id: true, nome: true, perfil: true } },
+      },
+    });
+
+    return {
+      data: entries.map((e) => ({
+        ...e,
+        criadoEm: e.criadoEm.toISOString(),
+      })),
+    };
   }
 
   private assertAcessoNota(nota: { id: string; fornecedorId: string }, actor: AuthUser) {
@@ -883,7 +954,7 @@ export class NotasService {
     if (nota.statusPagamento === StatusPagamento.PAGA) {
       throw new AppException(
         'NOTA_PAGA_IMUTAVEL',
-        'Nota paga é imutável e não pode ser editada.',
+        'Nota liquidada é imutável e não pode ser editada.',
         HttpStatus.CONFLICT,
       );
     }
@@ -952,6 +1023,9 @@ export class NotasService {
     }
     if (input.cirurgiao !== undefined) dataUpdate.cirurgiao = input.cirurgiao ?? null;
     if (input.tipoNota !== undefined) dataUpdate.tipoNota = input.tipoNota;
+    if (input.classificacaoNota !== undefined) {
+      dataUpdate.classificacaoNota = input.classificacaoNota ?? null;
+    }
     if (input.serieNfe !== undefined) dataUpdate.serieNfe = input.serieNfe;
     if (input.numeroNfe !== undefined) dataUpdate.numeroNfe = input.numeroNfe;
     if (input.chaveAcesso !== undefined) dataUpdate.chaveAcesso = input.chaveAcesso ?? null;
@@ -992,6 +1066,41 @@ export class NotasService {
         },
         tx,
       );
+
+      const atendimentoAnterior = nota.atendimentoCodigo
+        ? this.crypto.decrypt(nota.atendimentoCodigo)
+        : null;
+      const atendimentoNovo =
+        input.atendimentoCodigo !== undefined
+          ? input.atendimentoCodigo || null
+          : atendimentoAnterior;
+      const classificacaoAnterior = nota.classificacaoNota ?? null;
+      const classificacaoNova =
+        input.classificacaoNota !== undefined
+          ? input.classificacaoNota ?? null
+          : classificacaoAnterior;
+
+      if (atendimentoAnterior !== atendimentoNovo || classificacaoAnterior !== classificacaoNova) {
+        await this.audit.log(
+          {
+            usuarioId: actor.id,
+            empresaId: nota.fornecedorId,
+            acao: 'NOTA_ATENDIMENTO_CLASSIFICACAO_EDITADA',
+            entidade: 'NotaFiscal',
+            entidadeId: id,
+            detalhe: {
+              ...(atendimentoAnterior !== atendimentoNovo
+                ? { atendimentoAnterior, atendimentoNovo }
+                : {}),
+              ...(classificacaoAnterior !== classificacaoNova
+                ? { classificacaoAnterior, classificacaoNova }
+                : {}),
+            },
+            ip,
+          },
+          tx,
+        );
+      }
 
       return { id, statusPagamento: StatusPagamento.PENDENTE, versao: nextVersion };
     });
@@ -1048,6 +1157,7 @@ export class NotasService {
       dataCirurgia: toIsoDate(nota.dataCirurgia),
       cirurgiao: nota.cirurgiao ?? null,
       tipoNota: nota.tipoNota,
+      classificacaoNota: nota.classificacaoNota ?? null,
       serieNfe: nota.serieNfe,
       numeroNfe: nota.numeroNfe,
       chaveAcesso: nota.chaveAcesso ?? null,
@@ -1067,6 +1177,7 @@ export class NotasService {
       dataCirurgia: input.dataCirurgia ?? null,
       cirurgiao: input.cirurgiao ?? null,
       tipoNota: input.tipoNota,
+      classificacaoNota: input.classificacaoNota ?? null,
       serieNfe: input.serieNfe,
       numeroNfe: input.numeroNfe,
       chaveAcesso: input.chaveAcesso ?? null,
@@ -1109,6 +1220,7 @@ export class NotasService {
           dataCirurgia: input.dataCirurgia ? parseDateOnly(input.dataCirurgia) : null,
           cirurgiao: input.cirurgiao ?? null,
           tipoNota: input.tipoNota,
+          classificacaoNota: input.classificacaoNota ?? null,
           serieNfe: input.serieNfe,
           numeroNfe: input.numeroNfe,
           chaveAcesso: input.chaveAcesso ?? null,
@@ -1200,14 +1312,14 @@ export class NotasService {
     ) {
       throw new AppException(
         'GLOSA_NAO_PERMITIDA',
-        'Não é possível registrar glosa em nota paga ou rejeitada.',
+        'Não é possível registrar glosa em nota liquidada ou rejeitada.',
         HttpStatus.CONFLICT,
       );
     }
 
     let valorGlosa: Prisma.Decimal | null = null;
-    if (input.analisadaComGlosa) {
-      valorGlosa = new Prisma.Decimal(input.valorGlosa!);
+    if (input.analisadaComGlosa && input.valorGlosa) {
+      valorGlosa = new Prisma.Decimal(input.valorGlosa);
       if (valorGlosa.greaterThan(nota.valorTotal)) {
         throw new AppException(
           'VALIDATION_ERROR',
@@ -1422,7 +1534,7 @@ export class NotasService {
     if (!conferiveis.includes(nota.statusPagamento)) {
       throw new AppException(
         'STATUS_NAO_CONFERIVEL',
-        'Somente notas Aprovadas, Aprazadas, Em Análise de Glosa ou Pagas podem receber conferência final do gestor.',
+        'Somente notas Aprazadas, Em Análise ou Liquidadas podem receber conferência final do gestor.',
         HttpStatus.CONFLICT,
       );
     }

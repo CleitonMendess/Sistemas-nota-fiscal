@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, CheckCircle2, FileUp, Plus, Trash2, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, FileUp, Lock, Plus, Trash2, X } from 'lucide-react';
 import { currentMonthSaoPaulo, todaySaoPaulo } from '@opme/shared';
 import { AppShell } from '@/components/AppShell';
 import { useAuth } from '@/contexts/AuthContext';
@@ -42,7 +42,7 @@ export default function NovaNotaPage() {
   const hoje = todaySaoPaulo();
 
   const [fornecedores, setFornecedores] = useState<EmpresaOption[]>([]);
-  const [autoImport, setAutoImport] = useState(true);
+  const [pdfFornecedorLocked, setPdfFornecedorLocked] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [pdfFeedback, setPdfFeedback] = useState<{
     filename: string;
@@ -60,6 +60,7 @@ export default function NovaNotaPage() {
     dataCirurgia: hoje,
     cirurgiao: '',
     tipoNota: 'VENDA_DIRETA',
+    classificacaoNota: '' as '' | 'REPASSE' | 'VENDA',
     serieNfe: '1',
     numeroNfe: '',
     chaveAcesso: '',
@@ -115,34 +116,31 @@ export default function NovaNotaPage() {
     setPdfFeedback(null);
     try {
       const res = await apiUploadPdf<PdfImportResponse>(file, {
-        autoImport,
+        autoImport: false,
         fornecedorId: user?.perfil === 'ADMIN' ? form.fornecedorId || undefined : undefined,
       });
 
-      if (res.autoImported && res.nota?.id) {
-        router.push(`/notas?imported=${encodeURIComponent(res.extracted.numeroNfe || '')}`);
-        return;
-      }
-
       const ex = res.extracted;
+      setPdfFornecedorLocked(Boolean(res.resolvedFornecedorId));
       setForm((prev) => ({
         ...prev,
         fornecedorId: res.resolvedFornecedorId || prev.fornecedorId,
         hospitalLocal: ex.hospitalLocal || prev.hospitalLocal,
-        paciente: ex.paciente || prev.paciente,
+        paciente: ex.paciente || '',
         atendimentoCodigo: ex.atendimentoCodigo || prev.atendimentoCodigo,
-        convenio: ex.convenio || prev.convenio,
-        numeroGuia: ex.numeroGuia || prev.numeroGuia,
-        dataCirurgia: ex.dataCirurgia || prev.dataCirurgia,
-        cirurgiao: ex.cirurgiao || prev.cirurgiao,
+        convenio: ex.convenio || '',
+        numeroGuia: ex.numeroGuia || '',
+        dataCirurgia: ex.dataCirurgia || '',
+        cirurgiao: ex.cirurgiao || '',
         tipoNota: ex.tipoNota || prev.tipoNota,
         serieNfe: ex.serieNfe || prev.serieNfe,
         numeroNfe: ex.numeroNfe || prev.numeroNfe,
-        chaveAcesso: ex.chaveAcesso || prev.chaveAcesso,
+        chaveAcesso: ex.chaveAcesso || '',
         dataEmissao: ex.dataEmissao || prev.dataEmissao,
         valorTotal: ex.valorTotal || prev.valorTotal,
         vencimento: ex.vencimento || prev.vencimento,
         mesReferencia: ex.mesReferencia || prev.mesReferencia,
+        observacoes: ex.observacoes || '',
         pdfStorageKey: res.pdfStorageKey,
         pdfOriginalName: res.pdfOriginalName,
       }));
@@ -180,6 +178,7 @@ export default function NovaNotaPage() {
       };
       if (form.paciente.trim()) payload.paciente = form.paciente.trim();
       if (form.atendimentoCodigo.trim()) payload.atendimentoCodigo = form.atendimentoCodigo.trim();
+      if (form.classificacaoNota) payload.classificacaoNota = form.classificacaoNota;
       if (form.convenio.trim()) payload.convenio = form.convenio.trim();
       if (form.dataCirurgia.trim()) payload.dataCirurgia = form.dataCirurgia.trim();
       if (form.cirurgiao.trim()) payload.cirurgiao = form.cirurgiao.trim();
@@ -232,8 +231,9 @@ export default function NovaNotaPage() {
     }
   };
 
+  const pdfLocked = Boolean(form.pdfStorageKey);
   const inputCls =
-    'w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-sm text-[#E6E7EA] placeholder-[#6E737D] focus:border-[#5EA89E] focus:outline-none';
+    'w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-sm text-[#E6E7EA] placeholder-[#6E737D] focus:border-[#5EA89E] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60';
   const labelCls = 'mb-1 block text-xs font-medium text-[#9CA1AA]';
 
   return (
@@ -290,15 +290,6 @@ export default function NovaNotaPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#9CA1AA] hover:text-[#E6E7EA]">
-              <input
-                type="checkbox"
-                checked={autoImport}
-                onChange={(e) => setAutoImport(e.target.checked)}
-                className="rounded border-[#383B42] bg-[#131416] accent-[#2A6F68]"
-              />
-              Importação automática
-            </label>
             <input
               ref={fileInputRef}
               type="file"
@@ -323,11 +314,10 @@ export default function NovaNotaPage() {
             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
             <div>
               <strong>{pdfFeedback.filename}</strong> anexado ({pdfFeedback.capturedCount} campo(s) preenchido(s)).
-              {pdfFeedback.missing.length > 0 && (
-                <span className="mt-0.5 block text-amber-300">
-                  Complete: <strong>{pdfFeedback.missing.join(', ')}</strong> e clique em Salvar.
-                </span>
-              )}
+              <span className="mt-0.5 flex items-center gap-1 text-[#9CA1AA]">
+                <Lock className="h-3 w-3 shrink-0" />
+                Dados da NF-e bloqueados por segurança. Você pode editar apenas o Código do Atendimento e marcar Repasse ou Venda (opcional).
+              </span>
             </div>
           </div>
         )}
@@ -345,6 +335,7 @@ export default function NovaNotaPage() {
             <select
               id="fornecedorId"
               required
+              disabled={pdfLocked && pdfFornecedorLocked}
               value={form.fornecedorId}
               onChange={set('fornecedorId')}
               className={inputCls}
@@ -375,6 +366,7 @@ export default function NovaNotaPage() {
               <input
                 id="hospitalLocal"
                 required
+                disabled={pdfLocked}
                 value={form.hospitalLocal}
                 onChange={set('hospitalLocal')}
                 className={inputCls}
@@ -390,6 +382,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="paciente"
+                disabled={pdfLocked}
                 value={form.paciente}
                 onChange={set('paciente')}
                 className={inputCls}
@@ -421,6 +414,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="convenio"
+                disabled={pdfLocked}
                 value={form.convenio}
                 onChange={set('convenio')}
                 placeholder="Ex: Unimed, Bradesco Saúde"
@@ -437,6 +431,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="numeroGuia"
+                disabled={pdfLocked}
                 value={form.numeroGuia}
                 onChange={set('numeroGuia')}
                 placeholder="Opcional"
@@ -451,6 +446,7 @@ export default function NovaNotaPage() {
               <input
                 id="dataCirurgia"
                 type="date"
+                disabled={pdfLocked}
                 value={form.dataCirurgia}
                 onChange={set('dataCirurgia')}
                 className={inputCls}
@@ -466,6 +462,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="cirurgiao"
+                disabled={pdfLocked}
                 value={form.cirurgiao}
                 onChange={set('cirurgiao')}
                 placeholder="Ex: Dra. Marina Alves (Ortopedia)"
@@ -490,6 +487,7 @@ export default function NovaNotaPage() {
               </label>
               <select
                 id="tipoNota"
+                disabled={pdfLocked}
                 value={form.tipoNota}
                 onChange={set('tipoNota')}
                 className={inputCls}
@@ -499,6 +497,40 @@ export default function NovaNotaPage() {
               </select>
             </div>
 
+            <div className="sm:col-span-2 lg:col-span-4">
+              <span className={labelCls}>Classificação (opcional — Repasse ou Venda)</span>
+              <div className="flex flex-wrap items-center gap-4 rounded-md border border-[#2A2C32] bg-[#131416] px-3 py-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#E6E7EA]">
+                  <input
+                    type="checkbox"
+                    checked={form.classificacaoNota === 'REPASSE'}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        classificacaoNota: e.target.checked ? 'REPASSE' : '',
+                      }))
+                    }
+                    className="h-4 w-4 accent-[#2A6F68]"
+                  />
+                  Repasse
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#E6E7EA]">
+                  <input
+                    type="checkbox"
+                    checked={form.classificacaoNota === 'VENDA'}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        classificacaoNota: e.target.checked ? 'VENDA' : '',
+                      }))
+                    }
+                    className="h-4 w-4 accent-[#2A6F68]"
+                  />
+                  Venda
+                </label>
+              </div>
+            </div>
+
             <div>
               <label htmlFor="serieNfe" className={labelCls}>
                 Série NF-e *
@@ -506,6 +538,7 @@ export default function NovaNotaPage() {
               <input
                 id="serieNfe"
                 required
+                disabled={pdfLocked}
                 value={form.serieNfe}
                 onChange={set('serieNfe')}
                 placeholder="1"
@@ -523,6 +556,7 @@ export default function NovaNotaPage() {
               <input
                 id="numeroNfe"
                 required
+                disabled={pdfLocked}
                 value={form.numeroNfe}
                 onChange={set('numeroNfe')}
                 placeholder="Ex: 12345"
@@ -541,6 +575,7 @@ export default function NovaNotaPage() {
                 id="dataEmissao"
                 type="date"
                 required
+                disabled={pdfLocked}
                 value={form.dataEmissao}
                 onChange={set('dataEmissao')}
                 className={inputCls}
@@ -556,6 +591,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="chaveAcesso"
+                disabled={pdfLocked}
                 value={form.chaveAcesso}
                 onChange={set('chaveAcesso')}
                 placeholder="Somente números (44 dígitos)"
@@ -582,6 +618,7 @@ export default function NovaNotaPage() {
               <input
                 id="valorTotal"
                 required
+                disabled={pdfLocked}
                 value={form.valorTotal}
                 onChange={set('valorTotal')}
                 placeholder="12400.00"
@@ -600,6 +637,7 @@ export default function NovaNotaPage() {
                 id="vencimento"
                 type="date"
                 required
+                disabled={pdfLocked}
                 value={form.vencimento}
                 onChange={set('vencimento')}
                 className={inputCls}
@@ -617,6 +655,7 @@ export default function NovaNotaPage() {
                 id="mesReferencia"
                 type="month"
                 required
+                disabled={pdfLocked}
                 value={form.mesReferencia}
                 onChange={set('mesReferencia')}
                 className={inputCls}
@@ -634,27 +673,30 @@ export default function NovaNotaPage() {
                 <textarea
                   id="observacoes"
                   rows={2}
+                  disabled={pdfLocked}
                   value={form.observacoes}
                   onChange={set('observacoes')}
                   placeholder="Ex: Prótese total de joelho + cimento ortopédico (lote conferido no centro cirúrgico)"
                   className={inputCls}
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMatError(null);
-                    setShowMaterialForm((v) => !v);
-                  }}
-                  title="Adicionar material manualmente"
-                  aria-label="Adicionar material manualmente"
-                  className={`flex w-10 shrink-0 items-center justify-center rounded-md border transition ${
-                    showMaterialForm
-                      ? 'border-[#5EA89E] bg-[#1B2B29] text-[#7CC4BA]'
-                      : 'border-[#2A2C32] bg-[#131416] text-[#9CA1AA] hover:border-[#3A3E46] hover:bg-[#1E2024] hover:text-[#F3F4F6]'
-                  }`}
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
+                {!pdfLocked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMatError(null);
+                      setShowMaterialForm((v) => !v);
+                    }}
+                    title="Adicionar material manualmente"
+                    aria-label="Adicionar material manualmente"
+                    className={`flex w-10 shrink-0 items-center justify-center rounded-md border transition ${
+                      showMaterialForm
+                        ? 'border-[#5EA89E] bg-[#1B2B29] text-[#7CC4BA]'
+                        : 'border-[#2A2C32] bg-[#131416] text-[#9CA1AA] hover:border-[#3A3E46] hover:bg-[#1E2024] hover:text-[#F3F4F6]'
+                    }`}
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                )}
               </div>
 
               {showMaterialForm && (

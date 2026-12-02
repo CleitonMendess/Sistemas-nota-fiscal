@@ -225,3 +225,12 @@ Erros: 403 FORNECEDOR (Fase 1).
 - Breaking changes → nova versão `/v2` mantendo `/v1` até migração.
 - Mudanças aditivas (campo novo opcional) não quebram contrato.
 - Este documento + testes de contrato (doc 07) são a referência; qualquer divergência API↔doc é bug.
+
+
+## Novos Endpoints e Regras de Contrato (02/12/2026)
+
+- **`GET /api/v1/notas/:id/historico-operacional`** (`ADMIN` ou `FORNECEDOR` dono): retorna apenas os eventos `NOTA_INSERCAO_REGISTRO` e `NOTA_ATENDIMENTO_CLASSIFICACAO_EDITADA`, separados de `GET /api/v1/notas/:id/historico`.
+- **`PATCH /api/v1/notas/:id/glosa`** (`ADMIN`, `If-Match`): aceita `{ analisadaComGlosa: true }` sem `valorGlosa`; quando `valorGlosa` é informado, continua validado `> 0` e `<= valorTotal`.
+- **`GET /api/v1/notas`**: `vencimentoStatus` passa a aceitar `VENCIDAS` (`dataEmissao < hoje - 120d`), `VENCENDO_7D` (`dataEmissao` entre `hoje - 120d` e `hoje - 113d`) e `APRAZADAS_PROXIMAS` (`status = APRAZADA` com `dataPrevisaoPagamento` entre hoje e amanhã).
+- **`POST /api/v1/usuarios` e `PATCH /api/v1/usuarios/:id/status`** (`ADMIN`): retornam `422 MAX_USUARIOS_FORNECEDOR` ao tentar exceder 2 usuários ativos para o mesmo CNPJ de fornecedor.
+- **`POST /api/v1/notas` / `PATCH /api/v1/notas/:id` / `GET /api/v1/notas/:id`**: aceitam e retornam (apenas no detalhe) o campo opcional `classificacaoNota` (`REPASSE` | `VENDA` | `null`).

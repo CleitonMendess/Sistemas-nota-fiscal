@@ -52,4 +52,71 @@ describe('DanfePdfParserService', () => {
     expect(parsed.dataCirurgia).toBe('2026-11-15');
     expect(parsed.convenio).toBe('Unimed');
   });
+
+  it('extracts patient name from parenthesized footer and glued bank names, and returns undefined for stock notes', () => {
+    const parser = new DanfePdfParserService();
+
+    const parenthesized = parser.parseText(`
+      (PACIENTE EDNALDO FRANCISCO DOS SANTOS)    (CONVENIO SERVIR)    (MEDICO EDUARDO SERENARIO)    (DATA CIRURGIA 02/12/2024)
+    `);
+    expect(parenthesized.paciente).toBe('EDNALDO FRANCISCO DOS SANTOS');
+    expect(parenthesized.convenio).toBe('SERVIR');
+    expect(parenthesized.cirurgiao).toBe('EDUARDO SERENARIO');
+    expect(parenthesized.dataCirurgia).toBe('2024-12-02');
+
+    const gluedBank = parser.parseText(`
+      Paciente: 1860008933002-MARIA DO PERPETUO SOCORRO CERQUEIRA COSTABanco do Brasil Ag.: 1840-6 C/C.100220-1
+    `);
+    expect(gluedBank.paciente).toBe('MARIA DO PERPETUO SOCORRO CERQUEIRA COSTA');
+
+    const stockNote = parser.parseText(`
+      Pedido: 178278 Vendedor: 55-ALEXANDRE R. NOGUEIRA Condicao Pgto.: 90 DIAS BOLETO
+    `);
+    expect(stockNote.paciente).toBeUndefined();
+  });
+
+  it('extracts clean material names across different supplier DANFE layouts without Lote/Anvisa/code pollution', () => {
+    const parser = new DanfePdfParserService();
+    const items = parser.extractItemsFromText(`
+Procedimento autorizado pelo Ajuste SINIEF 02/24
+00058400031157 - CAMPO ADESIVO CIRURGICO
+(LOTE 202326)        (ANVISA 80804050002)
+300510201406102UN1,0000252,0000252,000,000,000,000,000,00
+0112348REVERE-CONECTOR DESLOC. FECH 5,5X5,5X25
+124.992
+Lote.: VPR305CD Vencimento.: 31/12/2049
+902110201406917UN1,00005.380,80005.380,800,000,000,000,000,00
+0121231PB FLUSHTOUCH -228 PONTA RETA 881470200
+Lote.: 000053 Vencimento.: 16/12/2024
+901819100006102UND2,00006.651,250013.302,5013.302,501.596,300,0012,000,00
+1911ONB11STF TROCARTE OTICO V BLAD 11MM
+Marca: COVIDIEN;Cod Anvisa 10349000502;
+901839990206108UN18,0000208,00003.744,003.744,00449,280,0012,000,00
+    `);
+
+    expect(items).toHaveLength(4);
+    expect(items[0]).toMatchObject({
+      codigo: '00058400031157',
+      descricao: 'CAMPO ADESIVO CIRURGICO',
+      anvisa: '80804050002',
+      quantidade: 1,
+    });
+    expect(items[1]).toMatchObject({
+      codigo: '0112348',
+      descricao: 'REVERE-CONECTOR DESLOC. FECH 5,5X5,5X25 124.992',
+      quantidade: 1,
+    });
+    expect(items[1].descricao).not.toMatch(/Lote|Vencimento/i);
+    expect(items[2]).toMatchObject({
+      codigo: '0121231',
+      descricao: 'PB FLUSHTOUCH -228 PONTA RETA 881470200',
+      quantidade: 2,
+    });
+    expect(items[3]).toMatchObject({
+      codigo: '1911ONB11STF',
+      descricao: 'TROCARTE OTICO V BLAD 11MM',
+      anvisa: '10349000502',
+      quantidade: 18,
+    });
+  });
 });

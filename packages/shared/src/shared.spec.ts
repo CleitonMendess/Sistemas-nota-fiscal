@@ -37,10 +37,11 @@ describe('CNPJ validator', () => {
 });
 
 describe('State machine (INV-01 / INV-02)', () => {
-  it('allows PENDENTE -> APROVADA and REJEITADA only for ADMIN', () => {
-    expect(canTransitionStatus(StatusPagamento.PENDENTE, StatusPagamento.APROVADA, Perfil.ADMIN).allowed).toBe(true);
+  it('allows PENDENTE -> APRAZADA and REJEITADA only for ADMIN (blocks APROVADA)', () => {
+    expect(canTransitionStatus(StatusPagamento.PENDENTE, StatusPagamento.APRAZADA, Perfil.ADMIN).allowed).toBe(true);
     expect(canTransitionStatus(StatusPagamento.PENDENTE, StatusPagamento.REJEITADA, Perfil.ADMIN).allowed).toBe(true);
-    expect(canTransitionStatus(StatusPagamento.PENDENTE, StatusPagamento.APROVADA, Perfil.FORNECEDOR).allowed).toBe(false);
+    expect(canTransitionStatus(StatusPagamento.PENDENTE, StatusPagamento.APROVADA, Perfil.ADMIN).allowed).toBe(false);
+    expect(canTransitionStatus(StatusPagamento.PENDENTE, StatusPagamento.APRAZADA, Perfil.FORNECEDOR).allowed).toBe(false);
     expect(canTransitionStatus(StatusPagamento.PENDENTE, StatusPagamento.PAGA, Perfil.ADMIN).allowed).toBe(false);
   });
 
@@ -114,12 +115,9 @@ describe('Glosa do material (flag de controle)', () => {
     expect(updateGlosaSchema.safeParse({ analisadaComGlosa: false }).success).toBe(true);
   });
 
-  it('rejeita flag true sem valor', () => {
+  it('aceita flag true sem valor (valor de glosa opcional)', () => {
     const res = updateGlosaSchema.safeParse({ analisadaComGlosa: true });
-    expect(res.success).toBe(false);
-    if (!res.success) {
-      expect(res.error.issues[0].path).toEqual(['valorGlosa']);
-    }
+    expect(res.success).toBe(true);
   });
 
   it('rejeita valor zero, negativo, mais de 2 casas e flag false com valor', () => {

@@ -8,16 +8,15 @@ export interface TransitionCheck {
 
 /**
  * Máquina de estados OPME:
- * - PENDENTE         -> APROVADA | APRAZADA | EM_ANALISE_GLOSA | REJEITADA (ADMIN)
- * - APROVADA         -> APRAZADA | EM_ANALISE_GLOSA | PAGA | REJEITADA (ADMIN)
- * - APRAZADA         -> APRAZADA (reaprazamento) | APROVADA | EM_ANALISE_GLOSA | PAGA | REJEITADA (ADMIN)
- * - EM_ANALISE_GLOSA -> APROVADA | APRAZADA | PAGA | REJEITADA (ADMIN)
+ * - PENDENTE         -> APRAZADA | EM_ANALISE_GLOSA | REJEITADA (ADMIN)
+ * - APROVADA (leg.)  -> APRAZADA | EM_ANALISE_GLOSA | PAGA | REJEITADA (ADMIN)
+ * - APRAZADA         -> APRAZADA (reaprazamento) | EM_ANALISE_GLOSA | PAGA | REJEITADA (ADMIN)
+ * - EM_ANALISE_GLOSA -> APRAZADA | PAGA | REJEITADA (ADMIN)
  * - REJEITADA        -> PENDENTE (via reenvio atômico: dono ou ADMIN)
- * - PAGA             -> imutável (apenas Gestor pode registrar "Conferido por" via endpoint dedicado)
+ * - PAGA (Liquidado) -> imutável (apenas Gestor pode registrar "Conferido por" via endpoint dedicado)
  */
 const ADMIN_TRANSITIONS: Record<StatusPagamento, StatusPagamento[]> = {
   [StatusPagamento.PENDENTE]: [
-    StatusPagamento.APROVADA,
     StatusPagamento.APRAZADA,
     StatusPagamento.EM_ANALISE_GLOSA,
     StatusPagamento.REJEITADA,
@@ -30,13 +29,11 @@ const ADMIN_TRANSITIONS: Record<StatusPagamento, StatusPagamento[]> = {
   ],
   [StatusPagamento.APRAZADA]: [
     StatusPagamento.APRAZADA,
-    StatusPagamento.APROVADA,
     StatusPagamento.EM_ANALISE_GLOSA,
     StatusPagamento.PAGA,
     StatusPagamento.REJEITADA,
   ],
   [StatusPagamento.EM_ANALISE_GLOSA]: [
-    StatusPagamento.APROVADA,
     StatusPagamento.APRAZADA,
     StatusPagamento.PAGA,
     StatusPagamento.REJEITADA,
@@ -55,7 +52,7 @@ export function canTransitionStatus(
     return {
       allowed: false,
       code: 'NOTA_PAGA_IMUTAVEL',
-      reason: 'Nota paga é imutável e não pode ter o status alterado.',
+      reason: 'Nota liquidada é imutável e não pode ter o status alterado.',
     };
   }
 

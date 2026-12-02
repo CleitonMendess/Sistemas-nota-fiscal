@@ -238,16 +238,16 @@ describe('OPME API Integration Tests', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .set('If-Match', '"2"')
       .set('Idempotency-Key', randomUUID())
-      .send({ status: 'APROVADA' })
+      .send({ status: 'APRAZADA', dataPrevisaoPagamento: hoje })
       .expect(409);
 
-    // 12. Approve -> Pay -> Immutability check
+    // 12. Aprazar (aprovar p/ pgto) -> Liquidar -> Immutability check
     const approveRes = await request(app.getHttpServer())
       .patch(`/api/v1/notas/${notaId}/status`)
       .set('Authorization', `Bearer ${adminToken}`)
       .set('If-Match', '"3"')
       .set('Idempotency-Key', randomUUID())
-      .send({ status: 'APROVADA' })
+      .send({ status: 'APRAZADA', dataPrevisaoPagamento: hoje })
       .expect(200);
     expect(approveRes.body.versao).toBe(4);
 
@@ -406,12 +406,12 @@ describe('OPME API Integration Tests', () => {
       .expect(200);
     expect(conf1.body.conferidoPor.nome).toBeTruthy();
 
-    // 4b. Fornecedor NÃO vê APRAZADA, previsão de pagamento nem conferência interna!
+    // 4b. Fornecedor NÃO vê previsão de pagamento nem conferência interna!
     const fornView = await request(app.getHttpServer())
       .get(`/api/v1/notas/${notaId}`)
       .set('Authorization', `Bearer ${fornecedorAToken}`)
       .expect(200);
-    expect(fornView.body.statusPagamento).toBe('APROVADA');
+    expect(fornView.body.statusPagamento).toBe('APRAZADA');
     expect(fornView.body.dataPrevisaoPagamento).toBeNull();
     expect(fornView.body.conferidoPor).toBeNull();
 

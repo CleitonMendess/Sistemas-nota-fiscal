@@ -18,42 +18,35 @@ const LABELS: Record<string, string> = {
   [StatusPagamento.APROVADA]: 'Aprovada',
   [StatusPagamento.APRAZADA]: 'Sel. p/ pgto',
   [StatusPagamento.EM_ANALISE_GLOSA]: 'Em Análise',
-  [StatusPagamento.PAGA]: 'Paga',
+  [StatusPagamento.PAGA]: 'Liquidado',
   [StatusPagamento.REJEITADA]: 'Rejeitada',
 };
 
 export function StatusBadge({
   status,
   vencida,
-  conferidoPorNome,
 }: {
   status: string;
   vencida?: boolean;
   conferidoPorNome?: string | null;
 }) {
+  const hidePendenteBecauseOverdue = status === StatusPagamento.PENDENTE && Boolean(vencida);
+
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2C2E33] bg-[#1F2125] px-2.5 py-0.5 text-[11px] font-medium text-[#D5D8DE]">
-        <span
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_COLORS[status] || 'bg-slate-400'}`}
-        />
-        {LABELS[status] || status}
-      </span>
+      {!hidePendenteBecauseOverdue && (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2C2E33] bg-[#1F2125] px-2.5 py-0.5 text-[11px] font-medium text-[#D5D8DE]">
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_COLORS[status] || 'bg-slate-400'}`}
+          />
+          {LABELS[status] || status}
+        </span>
+      )}
 
       {vencida && (
         <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/30 bg-transparent px-2 py-0.5 text-[10px] font-medium text-rose-300/90">
           <span className="h-1.5 w-1.5 rounded-full bg-rose-400/85" />
           Vencida
-        </span>
-      )}
-
-      {conferidoPorNome && (
-        <span
-          title={`Conferida por ${conferidoPorNome}`}
-          className="inline-flex items-center gap-1 rounded-full border border-[#5EA89E]/35 bg-transparent px-2 py-0.5 text-[10px] font-medium text-[#5EA89E]"
-        >
-          <ShieldCheck className="h-3 w-3" />
-          Conferida
         </span>
       )}
     </span>

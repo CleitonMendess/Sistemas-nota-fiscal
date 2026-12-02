@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isValidCnpj, normalizeCnpj } from './cnpj';
 import { isValidIsoDate, todaySaoPaulo } from './dates';
-import { Perfil, StatusPagamento, TipoEmpresa, TipoNota } from './enums';
+import { ClassificacaoNota, Perfil, StatusPagamento, TipoEmpresa, TipoNota } from './enums';
 import { normalizeEmail } from './format';
 
 const isoDateField = z
@@ -179,6 +179,10 @@ const notaBaseObject = z.object({
   dataCirurgia: optionalIsoDate,
   cirurgiao: optionalText(150),
   tipoNota: z.enum([TipoNota.VENDA_DIRETA, TipoNota.REMESSA]),
+  classificacaoNota: z
+    .enum([ClassificacaoNota.REPASSE, ClassificacaoNota.VENDA])
+    .nullable()
+    .optional(),
   serieNfe: serieNfeField,
   numeroNfe: z.string().trim().min(1, 'Número da NF-e é obrigatório').max(20),
   chaveAcesso: optionalChaveAcesso,
@@ -247,7 +251,6 @@ export type UpdateNotaInput = z.infer<typeof updateNotaSchema>;
 export const updateNotaStatusSchema = z
   .object({
     status: z.enum([
-      StatusPagamento.APROVADA,
       StatusPagamento.APRAZADA,
       StatusPagamento.EM_ANALISE_GLOSA,
       StatusPagamento.REJEITADA,
@@ -294,7 +297,7 @@ export const updateNotaStatusSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['dataPagamento'],
-          message: 'Data de pagamento é obrigatória ao marcar a nota como PAGA',
+          message: 'Data de liquidação é obrigatória ao marcar a nota como Liquidado',
         });
       } else if (data.dataPagamento > todaySaoPaulo()) {
         ctx.addIssue({
@@ -319,17 +322,10 @@ const glosaValorField = z
 export const updateGlosaSchema = z
   .object({
     analisadaComGlosa: z.boolean(),
-    valorGlosa: glosaValorField.optional(),
+    valorGlosa: glosaValorField.nullable().optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
-    if (data.analisadaComGlosa && !data.valorGlosa) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['valorGlosa'],
-        message: 'Informe o valor da glosa quando a nota está marcada como analisada com glosa',
-      });
-    }
     if (!data.analisadaComGlosa && data.valorGlosa) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -388,7 +384,7 @@ export const listNotasQuerySchema = z.object({
   dataEmissaoFim: optionalIsoDate,
   dataCirurgiaInicio: optionalIsoDate,
   dataCirurgiaFim: optionalIsoDate,
-  vencimentoStatus: z.enum(['VENCIDAS', 'VENCENDO_7D']).optional(),
+  vencimentoStatus: z.enum(['VENCIDAS', 'VENCENDO_7D', 'APRAZADAS_PROXIMAS']).optional(),
   conferida: z.enum(['sim', 'nao']).optional(),
   busca: z.string().trim().max(100).optional(),
   sortBy: z

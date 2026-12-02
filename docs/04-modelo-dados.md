@@ -154,3 +154,10 @@ erDiagram
 | + `motivo_rejeicao` | FR-18 (Q1) |
 | + UNIQUE `(fornecedor_id, numero_nfe)` | FR-11 / RN-08 |
 | `valor_total` DECIMAL(12,2) (não Float) | Constituição Art. I.2 |
+
+
+## Alterações de Schema (02/12/2026 — `20261202140000_glosa_opcional_classificacao_nota`)
+
+- **`notas_fiscais_glosa_flag_check`:** relaxada para `CHECK ("analisada_com_glosa" = true OR "valor_glosa" IS NULL)`, permitindo marcar `analisada_com_glosa = true` sem informar `valor_glosa`.
+- **`ClassificacaoNota` (`REPASSE` | `VENDA`) e coluna `notas_fiscais.classificacao_nota`:** campo opcional (nullable) exibido apenas no cadastro e detalhe da nota fiscal.
+- **Auditoria operacional separada:** eventos `NOTA_INSERCAO_REGISTRO` e `NOTA_ATENDIMENTO_CLASSIFICACAO_EDITADA` gravados na tabela `auditoria` para rastrear quem inseriu a nota e quem editou atendimento ou classificação.
