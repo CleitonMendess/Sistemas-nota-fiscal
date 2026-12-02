@@ -108,7 +108,7 @@ async function main() {
     },
   });
 
-  await prisma.usuario.upsert({
+  const carlos = await prisma.usuario.upsert({
     where: { email: 'carlos@medsupply.com.br' },
     update: {},
     create: {
@@ -353,6 +353,36 @@ async function main() {
           ipHash: hashIp('127.0.0.1'),
         },
       });
+    }
+  }
+
+  // Exemplo de observação do fornecedor + notificação para a equipe ADMIN
+  const notaExemplo = await prisma.notaFiscal.findFirst({
+    where: { fornecedorId: medSupply.id },
+    orderBy: { criadoEm: 'desc' },
+  });
+  if (notaExemplo && carlos) {
+    const obsExistente = await prisma.notaObservacao.findFirst({
+      where: { notaId: notaExemplo.id, autorId: carlos.id },
+    });
+    if (!obsExistente) {
+      const obs = await prisma.notaObservacao.create({
+        data: {
+          notaId: notaExemplo.id,
+          autorId: carlos.id,
+          texto: 'Nota entregue em 2 lotes — aguardando conferência do setor OPME.',
+        },
+      });
+      await prisma.notificacao.createMany({
+        data: [admin.id, gestor.id].map((destinatarioId) => ({
+          destinatarioId,
+          origemTipo: 'FORNECEDOR_OBSERVACAO',
+          origemNotaId: notaExemplo.id,
+          mensagem: `Novo comentário de ${carlos.nome} na NF-e ${notaExemplo.serieNfe}/${notaExemplo.numeroNfe}`,
+          link: `/notas/${notaExemplo.id}`,
+        })),
+      });
+      console.log(`Observação de exemplo criada na nota ${notaExemplo.id} (obs ${obs.id})`);
     }
   }
 
