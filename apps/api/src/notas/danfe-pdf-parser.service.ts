@@ -69,6 +69,28 @@ export class DanfePdfParserService {
     return trimmed.length >= 2 ? trimmed : undefined;
   }
 
+  /**
+   * Limpa o nome do paciente extraído do DANFE:
+   * - remove código/atendimento numérico antes do nome (ex: "960016951210027-")
+   * - corta em marcadores de dados bancários (BB, Ag., C/C, conta de banco)
+   * - remove separadores soltos no fim
+   */
+  private cleanPatientName(raw: string | undefined): string | undefined {
+    if (!raw) return undefined;
+    let v = raw.replace(/\s+/g, ' ').trim();
+    // Remove prefixo de código/atendimento: "960016951210027-" ou "960016951210027 "
+    v = v.replace(/^\d{5,}\s*[-–—:.]?\s*/, '');
+    v = v.replace(/^\d{5,}\s+/, '');
+    // Corta em marcadores bancários / ruído
+    const bankIdx = v.search(
+      /\b(?:BB|AG\s*[:.]?|AG[ÊE]NCIA|C\s*\/\s*C|CONTA(?:\s+DE\s+BANCO)?|BANCO)\b/i,
+    );
+    if (bankIdx > 0) v = v.slice(0, bankIdx);
+    // Remove separadores soltos no fim
+    v = v.replace(/[-–—|;:,]+$/, '').trim();
+    return v.length >= 2 ? v.slice(0, 150) : undefined;
+  }
+
   parseText(rawText: string): ParsedDanfeFields {
     const text = rawText.replace(/\r/g, '');
     const result: ParsedDanfeFields = {
@@ -157,7 +179,7 @@ export class DanfePdfParserService {
 
     // 9. Dados clínicos OPME nos Dados Adicionais do DANFE (quando presentes)
     const pacMatch = text.match(/PACIENTE\s*[:\-]\s*([^\n;|]+)/i);
-    if (pacMatch) result.paciente = this.cleanField(pacMatch[1], 150);
+    if (pacMatch) result.paciente = this.cleanPatientName(pacMatch[1]);
 
     const atendMatch = text.match(
       /(?:ATENDIMENTO|ATEND\.?|INTERNA[ÇC][ÃA]O|PRONTU[ÁA]RIO)\s*[:#\-]\s*([A-Z0-9./-]{2,50})/i,

@@ -39,4 +39,17 @@ describe('DanfePdfParserService', () => {
     expect(parsed.cirurgiao).toBe('Dr. Roberto Alencar');
     expect(parsed.dataCirurgia).toBe('2026-11-22');
   });
+
+  it('cleans patient name removing leading code and trailing bank data', () => {
+    const parser = new DanfePdfParserService();
+    const parsed = parser.parseText(`
+      DANFE - DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRÔNICA
+      PACIENTE: 960016951210027-LARISSA DOS SANTOS LEITE BB Ag.: 1840-6 C/C.100220-1 conta de banco
+      DATA DA CIRURGIA: 15/11/2026
+      CONVÊNIO: Unimed
+    `);
+    expect(parsed.paciente).toBe('LARISSA DOS SANTOS LEITE');
+    expect(parsed.dataCirurgia).toBe('2026-11-15');
+    expect(parsed.convenio).toBe('Unimed');
+  });
 });
