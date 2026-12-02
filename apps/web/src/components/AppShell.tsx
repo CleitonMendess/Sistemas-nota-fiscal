@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  Bell,
   Building2,
   FileBarChart2,
   Home,
@@ -13,10 +14,20 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { apiFetch } from '@/lib/api';
 
 interface AppShellProps {
   children: React.ReactNode;
   requiredRole?: 'ADMIN' | 'FORNECEDOR';
+}
+
+interface NotificacaoItem {
+  id: string;
+  mensagem: string;
+  link: string;
+  origemTipo: string;
+  lidaEm: string | null;
+  criadoEm: string;
 }
 
 export function AppShell({ children, requiredRole }: AppShellProps) {
@@ -24,11 +35,48 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
 
+  const [notificacoes, setNotificacoes] = useState<NotificacaoItem[]>([]);
+  const [naoLidas, setNaoLidas] = useState(0);
+  const [showNotif, setShowNotif] = useState(false);
+
   useEffect(() => {
     if (!loading && !user) {
       router.replace('/login');
     }
   }, [loading, user, router]);
+
+  const carregarNotificacoes = useCallback(async () => {
+    if (user?.perfil !== 'ADMIN') return;
+    try {
+      const [lista, naoLidasRes] = await Promise.all([
+        apiFetch<{ data: NotificacaoItem[] }>('/notificacoes'),
+        apiFetch<{ total: number }>('/notificacoes/nao-lidas'),
+      ]);
+      setNotificacoes(lista.data);
+      setNaoLidas(naoLidasRes.total);
+    } catch {
+      // silencioso: sino não quebra o app se a API falhar
+    }
+  }, [user?.perfil]);
+
+  useEffect(() => {
+    if (user?.perfil !== 'ADMIN') return;
+    carregarNotificacoes();
+    const interval = setInterval(carregarNotificacoes, 60_000);
+    return () => clearInterval(interval);
+  }, [user?.perfil, carregarNotificacoes]);
+
+  const marcarLida = async (notif: NotificacaoItem) => {
+    try {
+      await apiFetch(`/notificacoes/${notif.id}/lida`, { method: 'POST' });
+      setNaoLidas((n) => Math.max(0, n - (notif.lidaEm ? 0 : 1)));
+      setNotificacoes((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, lidaEm: new Date().toISOString() } : n)),
+      );
+    } catch {
+      // silencioso
+    }
+  };
 
   if (loading || !user) {
     return (
@@ -57,16 +105,32 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
   return (
     <div className="flex min-h-screen bg-[#111214] text-[#E6E7EA]">
       <aside className="hidden w-56 shrink-0 flex-col border-r border-[#25272B] bg-[#161719] lg:flex print:hidden">
-        <div className="flex items-center gap-2.5 border-b border-[#25272B] px-5 py-3.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2A6F68] text-xs font-semibold text-white">
-            RM
-          </div>
-          <div className="leading-tight">
-            <div className="text-[13px] font-semibold tracking-tight text-[#F1F2F4]">
-              Rede Medical
+        <div className="flex items-center justify-between gap-2.5 border-b border-[#25272B] px-4 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2A6F68] text-xs font-semibold text-white">
+              ON
             </div>
-            <div className="text-[11px] text-[#7C818B]">Setor OPME</div>
+            <div className="text-[13px] font-semibold tracking-tight text-[#F1F2F4]">
+              OPME NFE
+            </div>
           </div>
+          {user.perfil === 'ADMIN' && (
+            <button
+              onClick={() => {
+                setShowNotif((v) => !v);
+                carregarNotificacoes();
+              }}
+              className="relative rounded-lg p-2 text-[#9CA1AA] hover:bg-[#1E2024] hover:text-[#E6E7EA]"
+              aria-label="Notificações"
+            >
+              <Bell className="h-4 w-4" />
+              {naoLidas > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white">
+                  {naoLidas > 99 ? '99+' : naoLidas}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         <nav className="flex-1 space-y-0.5 p-2.5">
@@ -134,9 +198,26 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
       <div className="flex flex-1 flex-col">
         <header className="flex h-14 items-center justify-between border-b border-[#25272B] bg-[#161719] px-4 lg:hidden print:hidden">
           <span className="text-sm font-bold text-[#5EA89E]">
-            Rede Medical · OPME
+            OPME NFE
           </span>
           <div className="flex items-center gap-3">
+            {user.perfil === 'ADMIN' && (
+              <button
+                onClick={() => {
+                  setShowNotif((v) => !v);
+                  carregarNotificacoes();
+                }}
+                className="relative rounded-lg p-1 text-[#C9CCD1] hover:bg-[#23252A]"
+                aria-label="Notificações"
+              >
+                <Bell className="h-4 w-4" />
+                {naoLidas > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white">
+                    {naoLidas > 99 ? '99+' : naoLidas}
+                  </span>
+                )}
+              </button>
+            )}
             {user.perfil === 'ADMIN' && (
               <Link href="/dashboard" className="text-xs font-medium text-[#C9CCD1]">
                 Home
@@ -176,6 +257,49 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
           )}
         </main>
       </div>
+
+      {showNotif && user.perfil === 'ADMIN' && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setShowNotif(false)} aria-hidden="true" />
+          <div className="fixed right-2 top-2 z-50 w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-xl lg:right-4 lg:top-14">
+            <div className="flex items-center justify-between border-b border-[#25272B] px-4 py-2.5">
+              <span className="text-xs font-semibold text-[#F1F2F4]">Notificações</span>
+              <span className="text-[10px] text-[#7C818B]">
+                {naoLidas} não lida{naoLidas === 1 ? '' : 's'}
+              </span>
+            </div>
+            <ul className="max-h-80 overflow-y-auto divide-y divide-[#222428]">
+              {notificacoes.length === 0 ? (
+                <li className="px-4 py-6 text-center text-xs text-[#7C818B]">
+                  Nenhuma notificação.
+                </li>
+              ) : (
+                notificacoes.map((n) => (
+                  <li key={n.id}>
+                    <Link
+                      href={n.link}
+                      onClick={() => {
+                        marcarLida(n);
+                        setShowNotif(false);
+                      }}
+                      className={`block px-4 py-3 transition hover:bg-[#1F2125] ${
+                        n.lidaEm ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="text-xs font-medium text-[#E6E7EA]">{n.mensagem}</div>
+                      <div className="mt-0.5 text-[10px] text-[#7C818B]">
+                        {new Date(n.criadoEm).toLocaleString('pt-BR', {
+                          timeZone: 'America/Sao_Paulo',
+                        })}
+                      </div>
+                    </Link>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+        </>
+      )}
     </div>
   );
 }
