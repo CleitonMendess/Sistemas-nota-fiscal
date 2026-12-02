@@ -30,6 +30,94 @@ interface NotificacaoItem {
   criadoEm: string;
 }
 
+interface NotificationBellProps {
+  notificacoes: NotificacaoItem[];
+  naoLidas: number;
+  onCarregar: () => void;
+  onMarcarLida: (notif: NotificacaoItem) => void;
+  buttonClassName?: string;
+  dropdownClassName?: string;
+}
+
+function NotificationBell({
+  notificacoes,
+  naoLidas,
+  onCarregar,
+  onMarcarLida,
+  buttonClassName,
+  dropdownClassName,
+}: NotificationBellProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => {
+          setOpen((v) => !v);
+          onCarregar();
+        }}
+        className={`relative ${buttonClassName ?? 'rounded-lg p-2 text-[#9CA1AA] hover:bg-[#1E2024] hover:text-[#E6E7EA]'}`}
+        aria-label="Notificações"
+        aria-expanded={open}
+      >
+        <Bell className="h-4 w-4" />
+        {naoLidas > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white">
+            {naoLidas > 99 ? '99+' : naoLidas}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div
+            className={`absolute z-50 w-80 overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-xl ${
+              dropdownClassName ?? 'right-0 top-9'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-[#25272B] px-4 py-2.5">
+              <span className="text-xs font-semibold text-[#F1F2F4]">Notificações</span>
+              <span className="text-[10px] text-[#7C818B]">
+                {naoLidas} não lida{naoLidas === 1 ? '' : 's'}
+              </span>
+            </div>
+            <ul className="max-h-80 overflow-y-auto divide-y divide-[#222428]">
+              {notificacoes.length === 0 ? (
+                <li className="px-4 py-6 text-center text-xs text-[#7C818B]">
+                  Nenhuma notificação.
+                </li>
+              ) : (
+                notificacoes.map((n) => (
+                  <li key={n.id}>
+                    <Link
+                      href={n.link}
+                      onClick={() => {
+                        onMarcarLida(n);
+                        setOpen(false);
+                      }}
+                      className={`block px-4 py-3 transition hover:bg-[#1F2125] ${
+                        n.lidaEm ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="text-xs font-medium text-[#E6E7EA]">{n.mensagem}</div>
+                      <div className="mt-0.5 text-[10px] text-[#7C818B]">
+                        {new Date(n.criadoEm).toLocaleString('pt-BR', {
+                          timeZone: 'America/Sao_Paulo',
+                        })}
+                      </div>
+                    </Link>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function AppShell({ children, requiredRole }: AppShellProps) {
   const { user, loading, logout } = useAuth();
   const pathname = usePathname();
@@ -37,7 +125,6 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
 
   const [notificacoes, setNotificacoes] = useState<NotificacaoItem[]>([]);
   const [naoLidas, setNaoLidas] = useState(0);
-  const [showNotif, setShowNotif] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -115,21 +202,13 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
             </div>
           </div>
           {user.perfil === 'ADMIN' && (
-            <button
-              onClick={() => {
-                setShowNotif((v) => !v);
-                carregarNotificacoes();
-              }}
-              className="relative rounded-lg p-2 text-[#9CA1AA] hover:bg-[#1E2024] hover:text-[#E6E7EA]"
-              aria-label="Notificações"
-            >
-              <Bell className="h-4 w-4" />
-              {naoLidas > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white">
-                  {naoLidas > 99 ? '99+' : naoLidas}
-                </span>
-              )}
-            </button>
+            <NotificationBell
+              notificacoes={notificacoes}
+              naoLidas={naoLidas}
+              onCarregar={carregarNotificacoes}
+              onMarcarLida={marcarLida}
+              dropdownClassName="right-0 top-9"
+            />
           )}
         </div>
 
@@ -202,21 +281,14 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
           </span>
           <div className="flex items-center gap-3">
             {user.perfil === 'ADMIN' && (
-              <button
-                onClick={() => {
-                  setShowNotif((v) => !v);
-                  carregarNotificacoes();
-                }}
-                className="relative rounded-lg p-1 text-[#C9CCD1] hover:bg-[#23252A]"
-                aria-label="Notificações"
-              >
-                <Bell className="h-4 w-4" />
-                {naoLidas > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white">
-                    {naoLidas > 99 ? '99+' : naoLidas}
-                  </span>
-                )}
-              </button>
+              <NotificationBell
+                notificacoes={notificacoes}
+                naoLidas={naoLidas}
+                onCarregar={carregarNotificacoes}
+                onMarcarLida={marcarLida}
+                buttonClassName="relative rounded-lg p-1 text-[#C9CCD1] hover:bg-[#23252A]"
+                dropdownClassName="right-0 top-8"
+              />
             )}
             {user.perfil === 'ADMIN' && (
               <Link href="/dashboard" className="text-xs font-medium text-[#C9CCD1]">
@@ -257,49 +329,6 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
           )}
         </main>
       </div>
-
-      {showNotif && user.perfil === 'ADMIN' && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setShowNotif(false)} aria-hidden="true" />
-          <div className="fixed right-2 top-2 z-50 w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-xl lg:right-4 lg:top-14">
-            <div className="flex items-center justify-between border-b border-[#25272B] px-4 py-2.5">
-              <span className="text-xs font-semibold text-[#F1F2F4]">Notificações</span>
-              <span className="text-[10px] text-[#7C818B]">
-                {naoLidas} não lida{naoLidas === 1 ? '' : 's'}
-              </span>
-            </div>
-            <ul className="max-h-80 overflow-y-auto divide-y divide-[#222428]">
-              {notificacoes.length === 0 ? (
-                <li className="px-4 py-6 text-center text-xs text-[#7C818B]">
-                  Nenhuma notificação.
-                </li>
-              ) : (
-                notificacoes.map((n) => (
-                  <li key={n.id}>
-                    <Link
-                      href={n.link}
-                      onClick={() => {
-                        marcarLida(n);
-                        setShowNotif(false);
-                      }}
-                      className={`block px-4 py-3 transition hover:bg-[#1F2125] ${
-                        n.lidaEm ? 'opacity-60' : ''
-                      }`}
-                    >
-                      <div className="text-xs font-medium text-[#E6E7EA]">{n.mensagem}</div>
-                      <div className="mt-0.5 text-[10px] text-[#7C818B]">
-                        {new Date(n.criadoEm).toLocaleString('pt-BR', {
-                          timeZone: 'America/Sao_Paulo',
-                        })}
-                      </div>
-                    </Link>
-                  </li>
-                ))
-              )}
-            </ul>
-          </div>
-        </>
-      )}
     </div>
   );
 }
