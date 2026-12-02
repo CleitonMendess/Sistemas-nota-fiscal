@@ -471,4 +471,76 @@ describe('OPME API Integration Tests', () => {
 
     await prisma.notaFiscal.delete({ where: { id: notaId } });
   });
+
+  it('FORNECEDOR can add observations to own nota and list them (ADMIN sees too)', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: String(Math.floor(100000 + Math.random() * 899999)),
+        dataEmissao: hoje,
+        valorTotal: '100.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const notaId = createRes.body.id;
+
+    const obsRes = await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/observacoes`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .send({ texto: 'Nota entregue em 3 lotes' })
+      .expect(201);
+    expect(obsRes.body.texto).toBe('Nota entregue em 3 lotes');
+
+    const listRes = await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}/observacoes`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .expect(200);
+    expect(listRes.body.data).toHaveLength(1);
+    expect(listRes.body.data[0].autor.nome).toBe('Carlos Eduardo Souza');
+
+    const adminList = await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}/observacoes`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(adminList.body.data).toHaveLength(1);
+
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
+
+  it('FORNECEDOR cannot add observation to another supplier nota (404)', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorBToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Sul',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: String(Math.floor(100000 + Math.random() * 899999)),
+        dataEmissao: hoje,
+        valorTotal: '100.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const notaBId = createRes.body.id;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaBId}/observacoes`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .send({ texto: 'intrusao' })
+      .expect(404);
+
+    await prisma.notaFiscal.delete({ where: { id: notaBId } });
+  });
 });

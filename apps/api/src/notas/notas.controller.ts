@@ -21,6 +21,8 @@ import {
   conferirNotaSchema,
   CreateNotaInput,
   createNotaSchema,
+  CreateObservacaoInput,
+  createObservacaoSchema,
   ListNotasQuery,
   listNotasQuerySchema,
   Perfil,
@@ -111,6 +113,22 @@ export class NotasController {
   @Get(':id/historico')
   history(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.service.getHistory(id, user);
+  }
+
+  @Get(':id/observacoes')
+  observacoes(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.listObservacoes(id, user);
+  }
+
+  @Post(':id/observacoes')
+  @HttpCode(HttpStatus.CREATED)
+  addObservacao(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(createObservacaoSchema)) body: CreateObservacaoInput,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.service.addObservacao(id, body, user, getClientIp(req));
   }
 
   @Patch(':id')

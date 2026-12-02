@@ -6,6 +6,7 @@ import {
   ConferirNotaInput,
   CreateNotaInput,
   createNotaSchema,
+  CreateObservacaoInput,
   isValidCnpj,
   ListNotasQuery,
   Perfil,
@@ -666,6 +667,103 @@ export class NotasService {
         : entries;
 
     return { data: filtered };
+  }
+
+  private assertAcessoNota(nota: { id: string; fornecedorId: string }, actor: AuthUser) {
+    if (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+  }
+
+  async listObservacoes(id: string, actor: AuthUser) {
+    const nota = await this.prisma.notaFiscal.findUnique({
+      where: { id },
+      select: { id: true, fornecedorId: true },
+    });
+    if (!nota) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+    this.assertAcessoNota(nota, actor);
+
+    const rows = await this.prisma.notaObservacao.findMany({
+      where: { notaId: id },
+      orderBy: { criadoEm: 'asc' },
+      select: {
+        id: true,
+        texto: true,
+        criadoEm: true,
+        autor: { select: { id: true, nome: true, perfil: true } },
+      },
+    });
+    return {
+      data: rows.map((r) => ({ ...r, criadoEm: r.criadoEm.toISOString() })),
+    };
+  }
+
+  async addObservacao(id: string, input: CreateObservacaoInput, actor: AuthUser, ip: string) {
+    const nota = await this.prisma.notaFiscal.findUnique({
+      where: { id },
+      select: { id: true, fornecedorId: true },
+    });
+    if (!nota) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+    this.assertAcessoNota(nota, actor);
+
+    const obs = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.notaObservacao.create({
+        data: { notaId: id, autorId: actor.id, texto: input.texto },
+        select: {
+          id: true,
+          texto: true,
+          criadoEm: true,
+          autor: { select: { id: true, nome: true, perfil: true } },
+        },
+      });
+      await this.audit.log(
+        {
+          usuarioId: actor.id,
+          empresaId: nota.fornecedorId,
+          acao: 'NOTA_OBSERVACAO_CRIADA',
+          entidade: 'NotaFiscal',
+          entidadeId: id,
+          detalhe: { texto: input.texto },
+          ip,
+        },
+        tx,
+      );
+      return created;
+    });
+
+    if (actor.perfil === Perfil.FORNECEDOR) {
+      await this.notificarAdminsFornecedorObservacao(id, actor, input.texto, ip);
+    }
+    return {
+      id: obs.id,
+      texto: obs.texto,
+      criadoEm: obs.criadoEm.toISOString(),
+      autor: obs.autor,
+    };
+  }
+
+  async notificarAdminsFornecedorObservacao(notaId: string, autor: AuthUser, texto: string, ip: string) {
+    const admins = await this.prisma.usuario.findMany({
+      where: { perfil: Perfil.ADMIN, ativo: true },
+      select: { id: true },
+    });
+    if (admins.length === 0) return;
+
+    const mensagem = `Novo comentário de ${autor.nome} na NF-e`;
+    const link = `/notas/${notaId}`;
+    await this.prisma.notificacao.createMany({
+      data: admins.map((a) => ({
+        destinatarioId: a.id,
+        origemTipo: 'FORNECEDOR_OBSERVACAO',
+        origemNotaId: notaId,
+        mensagem,
+        link,
+      })),
+    });
   }
 
   async update(
