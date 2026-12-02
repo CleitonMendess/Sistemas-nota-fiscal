@@ -319,6 +319,23 @@ export const conferirNotaSchema = z
   .strict();
 export type ConferirNotaInput = z.infer<typeof conferirNotaSchema>;
 
+// ─── Observações de Nota ───────────────────────────────────────────────────
+export const createObservacaoSchema = z
+  .object({
+    texto: z.string().trim().min(1, 'Observação não pode ser vazia').max(1000),
+  })
+  .strict();
+export type CreateObservacaoInput = z.infer<typeof createObservacaoSchema>;
+
+export interface NotificacaoResumo {
+  id: string;
+  mensagem: string;
+  link: string;
+  origemTipo: string;
+  lidaEm: string | null;
+  criadoEm: string;
+}
+
 export const listNotasQuerySchema = z.object({
   status: z
     .enum([
