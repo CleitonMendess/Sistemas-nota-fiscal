@@ -60,6 +60,8 @@ model Usuario {
   auditorias       Auditoria[]          @relation("AuditoriasDoUsuario")
   sessoes          SessaoAutenticacao[]
   notasConferidas  NotaFiscal[]         @relation("NotasConferidasPeloGestor")
+  observacoes      NotaObservacao[]     @relation("ObservacoesDoAutor")
+  notificacoes     Notificacao[]        @relation("NotificacoesDoDestinatario")
 
   @@map("usuarios")
 }
@@ -98,6 +100,8 @@ model NotaFiscal {
   versao                Int             @default(1)
   criadoEm              DateTime        @default(now()) @map("created_at")
   atualizadoEm          DateTime        @updatedAt @map("updated_at")
+  listaObservacoes      NotaObservacao[] @relation("ObservacoesDaNota")
+  notificacoes          Notificacao[]    @relation("NotificacoesDaNota")
 
   @@unique([fornecedorId, serieNfe, numeroNfe])
   @@index([statusPagamento])
@@ -126,6 +130,35 @@ model Auditoria {
   @@index([entidade, entidadeId])
   @@index([empresaId])
   @@map("auditoria")
+}
+
+model NotaObservacao {
+  id       String      @id @default(uuid())
+  nota     NotaFiscal  @relation("ObservacoesDaNota", fields: [notaId], references: [id], onDelete: Cascade)
+  notaId   String      @map("nota_id")
+  autor    Usuario     @relation("ObservacoesDoAutor", fields: [autorId], references: [id], onDelete: Restrict)
+  autorId  String      @map("autor_id")
+  texto    String      @map("texto") @db.VarChar(1000)
+  criadoEm DateTime    @default(now()) @map("created_at")
+
+  @@index([notaId])
+  @@map("nota_observacoes")
+}
+
+model Notificacao {
+  id             String      @id @default(uuid())
+  destinatario   Usuario     @relation("NotificacoesDoDestinatario", fields: [destinatarioId], references: [id], onDelete: Cascade)
+  destinatarioId String      @map("destinatario_id")
+  origemTipo     String      @map("origem_tipo") @db.VarChar(50)
+  origemNota     NotaFiscal? @relation("NotificacoesDaNota", fields: [origemNotaId], references: [id], onDelete: Cascade)
+  origemNotaId   String?     @map("origem_nota_id")
+  mensagem       String      @map("mensagem") @db.VarChar(300)
+  link           String      @map("link") @db.VarChar(300)
+  lidaEm         DateTime?   @map("lida_em")
+  criadoEm       DateTime    @default(now()) @map("created_at")
+
+  @@index([destinatarioId, lidaEm])
+  @@map("notificacoes")
 }
 
 model SessaoAutenticacao {
