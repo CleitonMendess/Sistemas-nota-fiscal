@@ -207,7 +207,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
               naoLidas={naoLidas}
               onCarregar={carregarNotificacoes}
               onMarcarLida={marcarLida}
-              dropdownClassName="right-0 top-9"
+              dropdownClassName="left-0 top-9"
             />
           )}
         </div>
