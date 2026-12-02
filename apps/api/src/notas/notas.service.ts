@@ -680,6 +680,14 @@ export class NotasService {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
+    if (actor.perfil === Perfil.FORNECEDOR) {
+      throw new AppException(
+        'FORBIDDEN',
+        'Fornecedores não podem editar notas diretamente. Use a opção de reenvio para notas rejeitadas.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
     if (nota.statusPagamento === StatusPagamento.PAGA) {
       throw new AppException(
         'NOTA_PAGA_IMUTAVEL',

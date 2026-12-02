@@ -441,4 +441,34 @@ describe('OPME API Integration Tests', () => {
     await prisma.auditoria.deleteMany({ where: { entidadeId: notaId } });
     await prisma.notaFiscal.delete({ where: { id: notaId } });
   });
+
+  it('FORNECEDOR cannot edit an existing PENDENTE nota (403)', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: String(Math.floor(100000 + Math.random() * 899999)),
+        dataEmissao: hoje,
+        valorTotal: '100.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const notaId = createRes.body.id;
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('If-Match', '"1"')
+      .send({ observacoes: 'tentativa de edicao' })
+      .expect(403);
+
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
 });

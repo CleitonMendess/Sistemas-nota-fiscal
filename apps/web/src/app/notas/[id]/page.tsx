@@ -321,7 +321,7 @@ export default function NotaDetailPage() {
 
             {/* Barra de ações (sóbria) */}
             <div className="flex flex-wrap items-center gap-2 border-t border-[#25272B] pt-4">
-              {nota.statusPagamento === 'PENDENTE' && (
+              {user?.perfil === 'ADMIN' && nota.statusPagamento === 'PENDENTE' && (
                 <button
                   disabled={busy}
                   onClick={openEditModal}
@@ -601,11 +601,11 @@ export default function NotaDetailPage() {
               </div>
             </div>
 
-            {/* Histórico de Auditoria */}
+            {/* Histórico */}
             <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
               <div className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
                 <History className="h-3.5 w-3.5" />
-                Histórico de Auditoria
+                Histórico
               </div>
               {history.length === 0 ? (
                 <p className="text-xs text-[#7C818B]">Nenhum evento registrado.</p>
