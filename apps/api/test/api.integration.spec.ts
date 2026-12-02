@@ -583,10 +583,50 @@ describe('OPME API Integration Tests', () => {
     expect(list.body.data[0].mensagem).toContain('Carlos Eduardo Souza');
     expect(list.body.meta.naoLidas).toBeGreaterThanOrEqual(1);
 
-    await request(app.getHttpServer())
+    // Fornecedor acessa suas próprias notificações; como ele é o autor do
+    // comentário, a notificação não vai para ele mesmo.
+    const fornList = await request(app.getHttpServer())
       .get('/api/v1/notificacoes')
       .set('Authorization', `Bearer ${fornecedorAToken}`)
-      .expect(403);
+      .expect(200);
+    expect(fornList.body.data.some((x: { mensagem: string }) =>
+      x.mensagem.includes('Carlos Eduardo Souza'),
+    )).toBe(false);
+
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
+
+  it('ADMIN receives NEW_NOTA notification when FORNECEDOR creates a nota', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: String(Math.floor(100000 + Math.random() * 899999)),
+        dataEmissao: hoje,
+        valorTotal: '100.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+        observacoes: 'Material OPME para conferência',
+      })
+      .expect(201);
+    const notaId = createRes.body.id;
+
+    const list = await request(app.getHttpServer())
+      .get('/api/v1/notificacoes')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const novaNota = list.body.data.find(
+      (x: { origemTipo: string; origemNotaId: string }) =>
+        x.origemTipo === 'NOVA_NOTA' && x.origemNotaId === notaId,
+    );
+    expect(novaNota).toBeDefined();
+    expect(novaNota.preview).toBe('Material OPME para conferência');
 
     await prisma.notaFiscal.delete({ where: { id: notaId } });
   });

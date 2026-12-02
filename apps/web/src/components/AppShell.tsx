@@ -7,8 +7,10 @@ import {
   Bell,
   Building2,
   FileBarChart2,
+  FileText,
   Home,
   LogOut,
+  MessageSquareText,
   PlusCircle,
   Settings,
   ShieldAlert,
@@ -24,8 +26,10 @@ interface AppShellProps {
 interface NotificacaoItem {
   id: string;
   mensagem: string;
+  preview: string | null;
   link: string;
   origemTipo: string;
+  origemNotaId: string | null;
   lidaEm: string | null;
   criadoEm: string;
 }
@@ -48,6 +52,16 @@ function NotificationBell({
   dropdownClassName,
 }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
+
+  const novasNaoLidas = notificacoes.filter(
+    (n) => n.origemTipo === 'NOVA_NOTA' && !n.lidaEm,
+  );
+  // Quando há 2+ novas notas não lidas, consolida num único aviso que leva à lista
+  const mostrarConsolidado = novasNaoLidas.length > 1;
+  const itemsExibidos = mostrarConsolidado
+    ? notificacoes.filter((n) => n.origemTipo !== 'NOVA_NOTA' || n.lidaEm)
+    : notificacoes;
+  const consolidadoLink = '/notas';
 
   return (
     <div className="relative">
@@ -88,7 +102,35 @@ function NotificationBell({
                   Nenhuma notificação.
                 </li>
               ) : (
-                notificacoes.map((n) => (
+                <>
+                  {mostrarConsolidado && (
+                    <li>
+                      <Link
+                        href={consolidadoLink}
+                        onClick={() => {
+                          // marca todas as novas notas como lidas
+                          novasNaoLidas.forEach(onMarcarLida);
+                          setOpen(false);
+                        }}
+                        className="block px-4 py-3 transition hover:bg-[#1F2125]"
+                      >
+                        <div className="flex items-start gap-2">
+                          <span className="mt-0.5 shrink-0 text-[#5EA89E]">
+                            <FileText className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-medium text-[#E6E7EA]">
+                              {novasNaoLidas.length} novas notas foram adicionadas
+                            </div>
+                            <div className="mt-0.5 text-[10px] text-[#7C818B]">
+                              Clique para ver todas as notas
+                            </div>
+                          </div>
+                        </div>
+                      </Link>
+                    </li>
+                  )}
+                  {itemsExibidos.map((n) => (
                   <li key={n.id}>
                     <Link
                       href={n.link}
@@ -100,16 +142,33 @@ function NotificationBell({
                         n.lidaEm ? 'opacity-60' : ''
                       }`}
                     >
-                      <div className="text-xs font-medium text-[#E6E7EA]">{n.mensagem}</div>
-                      <div className="mt-0.5 text-[10px] text-[#7C818B]">
-                        {new Date(n.criadoEm).toLocaleString('pt-BR', {
-                          timeZone: 'America/Sao_Paulo',
-                        })}
+                      <div className="flex items-start gap-2">
+                        <span className="mt-0.5 shrink-0 text-[#5EA89E]">
+                          {n.origemTipo === 'NOVA_NOTA' ? (
+                            <FileText className="h-3.5 w-3.5" />
+                          ) : (
+                            <MessageSquareText className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-medium text-[#E6E7EA]">{n.mensagem}</div>
+                          {n.preview && (
+                            <div className="mt-1 line-clamp-2 break-words text-[11px] text-[#9CA1AA]">
+                              {n.preview}
+                            </div>
+                          )}
+                          <div className="mt-0.5 text-[10px] text-[#7C818B]">
+                            {new Date(n.criadoEm).toLocaleString('pt-BR', {
+                              timeZone: 'America/Sao_Paulo',
+                            })}
+                          </div>
+                        </div>
                       </div>
                     </Link>
                   </li>
-                ))
-              )}
+                ))}
+                  </>
+                )}
             </ul>
           </div>
         </>

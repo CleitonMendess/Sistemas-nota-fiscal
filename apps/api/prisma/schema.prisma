@@ -153,6 +153,7 @@ model Notificacao {
   origemNota     NotaFiscal? @relation("NotificacoesDaNota", fields: [origemNotaId], references: [id], onDelete: Cascade)
   origemNotaId   String?     @map("origem_nota_id")
   mensagem       String      @map("mensagem") @db.VarChar(300)
+  preview        String?     @map("preview") @db.VarChar(200)
   link           String      @map("link") @db.VarChar(300)
   lidaEm         DateTime?   @map("lida_em")
   criadoEm       DateTime    @default(now()) @map("created_at")

@@ -7,7 +7,6 @@ import { NotificacoesService } from './notificacoes.service';
 
 @Controller('notificacoes')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Perfil.ADMIN)
 export class NotificacoesController {
   constructor(private readonly service: NotificacoesService) {}
 

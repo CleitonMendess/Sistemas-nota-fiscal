@@ -351,6 +351,26 @@ export class NotasService {
         tx,
       );
 
+      // Notifica a equipe ADMIN quando uma nova nota é registrada
+      const admins = await tx.usuario.findMany({
+        where: { perfil: Perfil.ADMIN, ativo: true },
+        select: { id: true },
+      });
+      if (admins.length > 0) {
+        await tx.notificacao.createMany({
+          data: admins.map((a) => ({
+            destinatarioId: a.id,
+            origemTipo: 'NOVA_NOTA',
+            origemNotaId: created.id,
+            mensagem: `Nova nota fiscal ${created.serieNfe}/${created.numeroNfe} foi adicionada`,
+            preview: input.observacoes
+              ? input.observacoes.replace(/\s+/g, ' ').trim().slice(0, 120)
+              : null,
+            link: `/notas/${created.id}`,
+          })),
+        });
+      }
+
       return body;
     });
 
@@ -703,7 +723,7 @@ export class NotasService {
   async addObservacao(id: string, input: CreateObservacaoInput, actor: AuthUser, ip: string) {
     const nota = await this.prisma.notaFiscal.findUnique({
       where: { id },
-      select: { id: true, fornecedorId: true },
+      select: { id: true, fornecedorId: true, serieNfe: true, numeroNfe: true },
     });
     if (!nota) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
@@ -735,9 +755,8 @@ export class NotasService {
       return created;
     });
 
-    if (actor.perfil === Perfil.FORNECEDOR) {
-      await this.notificarAdminsFornecedorObservacao(id, actor, input.texto, ip);
-    }
+    const preview = input.texto.replace(/\s+/g, ' ').trim().slice(0, 120);
+    await this.notificarComentarioNota(id, nota, actor, preview, ip);
     return {
       id: obs.id,
       texto: obs.texto,
@@ -746,22 +765,40 @@ export class NotasService {
     };
   }
 
-  async notificarAdminsFornecedorObservacao(notaId: string, autor: AuthUser, texto: string, ip: string) {
-    const admins = await this.prisma.usuario.findMany({
-      where: { perfil: Perfil.ADMIN, ativo: true },
+  /**
+   * Notifica o dono da nota (fornecedor) e a equipe ADMIN sobre um novo comentário,
+   * cada um vê apenas as suas próprias notificações.
+   */
+  async notificarComentarioNota(
+    notaId: string,
+    nota: { id: string; fornecedorId: string; serieNfe: string; numeroNfe: string },
+    autor: AuthUser,
+    preview: string,
+    ip: string,
+  ) {
+    const destinatarios = await this.prisma.usuario.findMany({
+      where: {
+        ativo: true,
+        OR: [
+          { perfil: Perfil.ADMIN },
+          { perfil: Perfil.FORNECEDOR, empresaId: nota.fornecedorId },
+        ],
+      },
       select: { id: true },
     });
-    if (admins.length === 0) return;
 
-    const mensagem = `Novo comentário de ${autor.nome} na NF-e`;
-    const link = `/notas/${notaId}`;
+    const alvos = destinatarios.filter((u) => u.id !== autor.id);
+    if (alvos.length === 0) return;
+
+    const ref = `NF-e ${nota.serieNfe}/${nota.numeroNfe}`;
     await this.prisma.notificacao.createMany({
-      data: admins.map((a) => ({
-        destinatarioId: a.id,
-        origemTipo: 'FORNECEDOR_OBSERVACAO',
+      data: alvos.map((u) => ({
+        destinatarioId: u.id,
+        origemTipo: 'COMENTARIO_NOTA',
         origemNotaId: notaId,
-        mensagem,
-        link,
+        mensagem: `Novo comentário de ${autor.nome} na ${ref}`,
+        preview,
+        link: `/notas/${notaId}`,
       })),
     });
   }

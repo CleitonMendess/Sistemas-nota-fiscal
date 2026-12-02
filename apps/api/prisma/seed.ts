@@ -376,9 +376,10 @@ async function main() {
       await prisma.notificacao.createMany({
         data: [admin.id, gestor.id].map((destinatarioId) => ({
           destinatarioId,
-          origemTipo: 'FORNECEDOR_OBSERVACAO',
+          origemTipo: 'COMENTARIO_NOTA',
           origemNotaId: notaExemplo.id,
           mensagem: `Novo comentário de ${carlos.nome} na NF-e ${notaExemplo.serieNfe}/${notaExemplo.numeroNfe}`,
+          preview: 'Nota entregue em 2 lotes — aguardando conferência do setor OPME.',
           link: `/notas/${notaExemplo.id}`,
         })),
       });

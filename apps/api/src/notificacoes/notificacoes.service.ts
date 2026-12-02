@@ -23,8 +23,10 @@ export class NotificacoesService {
       data: rows.map((r) => ({
         id: r.id,
         mensagem: r.mensagem,
+        preview: r.preview,
         link: r.link,
         origemTipo: r.origemTipo,
+        origemNotaId: r.origemNotaId,
         lidaEm: r.lidaEm ? r.lidaEm.toISOString() : null,
         criadoEm: r.criadoEm.toISOString(),
       })),
