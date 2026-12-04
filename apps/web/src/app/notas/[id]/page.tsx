@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import {
   AlertCircle,
   ArrowLeft,
@@ -17,12 +17,21 @@ import {
   Pencil,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   XCircle,
 } from 'lucide-react';
-import { formatCnpj, formatCurrencyBr, formatDateBr, todaySaoPaulo } from '@opme/shared';
+import {
+  formatCnpj,
+  formatCurrencyBr,
+  formatDateBr,
+  MOTIVO_EXCLUSAO_LABELS,
+  MOTIVOS_EXCLUSAO_NOTA,
+  MotivoExclusaoNota,
+  todaySaoPaulo,
+} from '@opme/shared';
 import { AdminAvatar } from '@/components/AdminAvatar';
 import { AppShell } from '@/components/AppShell';
-import { StatusBadge } from '@/components/StatusBadge';
+import { STATUS_LABELS, StatusBadge } from '@/components/StatusBadge';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   ApiError,
@@ -114,6 +123,7 @@ const ACAO_LABELS: Record<string, string> = {
 
 export default function NotaDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const { user } = useAuth();
 
   const [nota, setNota] = useState<NotaDetail | null>(null);
@@ -128,9 +138,20 @@ export default function NotaDetailPage() {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
   const [modalAction, setModalAction] = useState<
-    'REJEITAR' | 'APRAZAR' | 'GLOSA' | 'GLOSA_MATERIAL' | 'PAGAR' | 'CONFERIR' | 'EDITAR' | null
+    | 'REJEITAR'
+    | 'APRAZAR'
+    | 'GLOSA'
+    | 'GLOSA_MATERIAL'
+    | 'PAGAR'
+    | 'CONFERIR'
+    | 'EDITAR'
+    | 'EXCLUIR'
+    | null
   >(null);
   const [motivo, setMotivo] = useState('');
+  const [excluirMotivoTipo, setExcluirMotivoTipo] = useState<MotivoExclusaoNota | ''>('');
+  const [excluirMotivoDetalhe, setExcluirMotivoDetalhe] = useState('');
+  const [excluirConfirmado, setExcluirConfirmado] = useState(false);
   const [glosaFlag, setGlosaFlag] = useState(false);
   const [glosaInserirValor, setGlosaInserirValor] = useState(false);
   const [glosaValor, setGlosaValor] = useState('');
@@ -513,6 +534,22 @@ export default function NotaDetailPage() {
                       {nota.analisadaComGlosa ? 'Editar glosa' : 'Glosa do material'}
                     </button>
                   </>
+                )}
+              {nota.statusPagamento !== 'PAGA' &&
+                (user?.perfil === 'ADMIN' || nota.statusPagamento === 'PENDENTE') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExcluirMotivoTipo('');
+                      setExcluirMotivoDetalhe('');
+                      setExcluirConfirmado(false);
+                      setModalAction('EXCLUIR');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-900/60 bg-rose-950/35 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-950/60"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Excluir
+                  </button>
                 )}
             </div>
           </div>
@@ -987,7 +1024,10 @@ export default function NotaDetailPage() {
                       </div>
                       {typeof h.detalhe?.de === 'string' && typeof h.detalhe?.para === 'string' && (
                         <div className="mt-1 text-[#9CA1AA]">
-                          {h.detalhe.de} → <strong className="text-[#E6E7EA]">{h.detalhe.para}</strong>
+                          {STATUS_LABELS[h.detalhe.de] ?? h.detalhe.de} →{' '}
+                          <strong className="text-[#E6E7EA]">
+                            {STATUS_LABELS[h.detalhe.para] ?? h.detalhe.para}
+                          </strong>
                         </div>
                       )}
                       {typeof h.detalhe?.dataPrevisaoPagamento === 'string' && (
@@ -1150,8 +1190,9 @@ export default function NotaDetailPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              const motivoTrim = motivo.trim();
               changeStatus(
-                { status: 'EM_ANALISE_GLOSA', motivo },
+                { status: 'EM_ANALISE_GLOSA', ...(motivoTrim ? { motivo: motivoTrim } : {}) },
                 'Nota marcada como Em Análise.',
               );
             }}
@@ -1159,10 +1200,9 @@ export default function NotaDetailPage() {
           >
             <h3 className="text-base font-semibold text-[#F3F4F6]">Marcar como Em Análise</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
-              Informe o motivo ou a referência do que será analisado nesta nota.
+              Opcional: informe o motivo ou a referência do que será analisado nesta nota.
             </p>
             <textarea
-              required
               rows={3}
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
@@ -1517,6 +1557,120 @@ export default function NotaDetailPage() {
                   : nota.statusPagamento === 'REJEITADA'
                     ? 'Reenviar para Análise'
                     : 'Salvar Alterações'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Modal Excluir Nota (Inativação) */}
+      {modalAction === 'EXCLUIR' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!excluirConfirmado || !excluirMotivoTipo || excluirMotivoDetalhe.trim().length < 5) {
+                return;
+              }
+              setBusy(true);
+              setFeedback(null);
+              try {
+                await apiFetch(`/notas/${id}/excluir`, {
+                  method: 'POST',
+                  body: {
+                    confirmado: true,
+                    motivoTipo: excluirMotivoTipo,
+                    motivoDetalhe: excluirMotivoDetalhe.trim(),
+                  },
+                });
+                invalidateApiCache('/notas');
+                invalidateApiCache('/dashboard');
+                router.push('/notas');
+              } catch (err) {
+                setModalAction(null);
+                setFeedback({
+                  type: 'err',
+                  msg: err instanceof ApiError ? err.message : 'Erro ao excluir a nota fiscal.',
+                });
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="w-full max-w-md rounded-xl border border-rose-900/50 bg-[#18191B] p-6"
+          >
+            <h3 className="text-base font-semibold text-[#F3F4F6]">Excluir Nota Fiscal</h3>
+            <p className="mt-1 text-xs text-[#9CA1AA]">
+              A nota será inativada e ocultada das listagens e relatórios (mantida no banco para
+              auditoria e limpeza futura).
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
+                  Motivo da exclusão *
+                </label>
+                <select
+                  required
+                  value={excluirMotivoTipo}
+                  onChange={(e) => setExcluirMotivoTipo(e.target.value as MotivoExclusaoNota | '')}
+                  className={modalInputCls}
+                >
+                  <option value="">Selecione o motivo...</option>
+                  {MOTIVOS_EXCLUSAO_NOTA.map((k) => (
+                    <option key={k} value={k}>
+                      {MOTIVO_EXCLUSAO_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#9CA1AA]">
+                  Descrição do motivo *
+                </label>
+                <textarea
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  rows={3}
+                  value={excluirMotivoDetalhe}
+                  onChange={(e) => setExcluirMotivoDetalhe(e.target.value)}
+                  placeholder="Descreva o motivo da inclusão errada (mínimo 5 caracteres)..."
+                  className={modalInputCls}
+                />
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-rose-900/40 bg-rose-950/25 p-3 text-xs text-rose-200">
+                <input
+                  type="checkbox"
+                  checked={excluirConfirmado}
+                  onChange={(e) => setExcluirConfirmado(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-rose-600"
+                />
+                <span>
+                  Confirmo que desejo excluir (inativar) esta nota fiscal por inclusão incorreta.
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalAction(null)}
+                className="rounded-lg border border-[#2A2C32] bg-[#131416] px-4 py-2 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  busy ||
+                  !excluirConfirmado ||
+                  !excluirMotivoTipo ||
+                  excluirMotivoDetalhe.trim().length < 5
+                }
+                className="rounded-lg bg-rose-700 px-4 py-2 text-xs font-medium text-white hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {busy ? 'Excluindo...' : 'Confirmar Exclusão'}
               </button>
             </div>
           </form>

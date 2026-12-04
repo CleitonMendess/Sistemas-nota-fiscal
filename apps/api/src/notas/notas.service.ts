@@ -5,6 +5,7 @@ import {
   canTransitionStatus,
   ConferirNotaInput,
   CreateNotaInput,
+  ExcluirNotaInput,
   createNotaSchema,
   CreateObservacaoInput,
   isValidCnpj,
@@ -177,10 +178,15 @@ export class NotasService {
         fornecedorId: true,
         pdfStorageKey: true,
         pdfOriginalName: true,
+        excluidaEm: true,
       },
     });
 
-    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+    if (
+      !nota ||
+      nota.excluidaEm ||
+      (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)
+    ) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
     if (!nota.pdfStorageKey) {
@@ -396,7 +402,7 @@ export class NotasService {
   }
 
   async list(query: ListNotasQuery, actor: AuthUser) {
-    const where: Prisma.NotaFiscalWhereInput = {};
+    const where: Prisma.NotaFiscalWhereInput = { excluidaEm: null };
 
     if (actor.perfil === Perfil.FORNECEDOR) {
       where.fornecedorId = actor.empresaId!;
@@ -635,7 +641,11 @@ export class NotasService {
       },
     });
 
-    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+    if (
+      !nota ||
+      nota.excluidaEm ||
+      (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)
+    ) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
@@ -730,10 +740,14 @@ export class NotasService {
   async getHistory(id: string, actor: AuthUser) {
     const nota = await this.prisma.notaFiscal.findUnique({
       where: { id },
-      select: { id: true, fornecedorId: true },
+      select: { id: true, fornecedorId: true, excluidaEm: true },
     });
 
-    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+    if (
+      !nota ||
+      nota.excluidaEm ||
+      (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)
+    ) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
@@ -783,10 +797,14 @@ export class NotasService {
   async getOperationalHistory(id: string, actor: AuthUser) {
     const nota = await this.prisma.notaFiscal.findUnique({
       where: { id },
-      select: { id: true, fornecedorId: true },
+      select: { id: true, fornecedorId: true, excluidaEm: true },
     });
 
-    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+    if (
+      !nota ||
+      nota.excluidaEm ||
+      (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)
+    ) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
@@ -826,7 +844,7 @@ export class NotasService {
   async listObservacoes(id: string, actor: AuthUser) {
     const nota = await this.prisma.notaFiscal.findUnique({
       where: { id },
-      select: { id: true, fornecedorId: true },
+      select: { id: true, fornecedorId: true, excluidaEm: true },
     });
     if (!nota) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
@@ -907,10 +925,7 @@ export class NotasService {
     const destinatarios = await this.prisma.usuario.findMany({
       where: {
         ativo: true,
-        OR: [
-          { perfil: Perfil.ADMIN },
-          { perfil: Perfil.FORNECEDOR, empresaId: nota.fornecedorId },
-        ],
+        perfil: Perfil.ADMIN,
       },
       select: { id: true },
     });
@@ -939,7 +954,11 @@ export class NotasService {
     ip: string,
   ) {
     const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
-    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+    if (
+      !nota ||
+      nota.excluidaEm ||
+      (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)
+    ) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
@@ -1128,7 +1147,11 @@ export class NotasService {
       include: { fornecedor: true },
     });
 
-    if (!nota || (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)) {
+    if (
+      !nota ||
+      nota.excluidaEm ||
+      (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)
+    ) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
@@ -1426,7 +1449,8 @@ export class NotasService {
         data: {
           statusPagamento: input.status,
           motivoRejeicao: input.status === StatusPagamento.REJEITADA ? input.motivo! : null,
-          motivoGlosa: input.status === StatusPagamento.EM_ANALISE_GLOSA ? input.motivo! : null,
+          motivoGlosa:
+            input.status === StatusPagamento.EM_ANALISE_GLOSA ? (input.motivo ?? null) : null,
           dataPrevisaoPagamento:
             input.status === StatusPagamento.APRAZADA && input.dataPrevisaoPagamento
               ? parseDateOnly(input.dataPrevisaoPagamento)
@@ -1499,6 +1523,62 @@ export class NotasService {
         },
         tx,
       );
+
+      // Notifica usuários do fornecedor apenas para EM_ANALISE_GLOSA e PAGA (liquidada)
+      if (
+        input.status === StatusPagamento.EM_ANALISE_GLOSA ||
+        input.status === StatusPagamento.PAGA
+      ) {
+        const fornecedores = await tx.usuario.findMany({
+          where: {
+            perfil: Perfil.FORNECEDOR,
+            empresaId: nota.fornecedorId,
+            ativo: true,
+          },
+          select: { id: true },
+        });
+
+        if (fornecedores.length > 0) {
+          if (input.status === StatusPagamento.EM_ANALISE_GLOSA) {
+            const existentes = await tx.notificacao.findMany({
+              where: {
+                destinatarioId: { in: fornecedores.map((f) => f.id) },
+                origemTipo: 'NOTA_EM_ANALISE',
+                lidaEm: null,
+              },
+              select: { destinatarioId: true },
+            });
+            const jaNotificados = new Set(existentes.map((e) => e.destinatarioId));
+            const alvos = fornecedores.filter((f) => !jaNotificados.has(f.id));
+            if (alvos.length > 0) {
+              await tx.notificacao.createMany({
+                data: alvos.map((f) => ({
+                  destinatarioId: f.id,
+                  origemTipo: 'NOTA_EM_ANALISE',
+                  origemNotaId: id,
+                  mensagem: 'Existem notas em processo de análise',
+                  preview: 'Clique para ver todas as suas notas.',
+                  link: '/notas',
+                })),
+              });
+            }
+          } else if (input.status === StatusPagamento.PAGA) {
+            const dataBr = input.dataPagamento
+              ? input.dataPagamento.split('-').reverse().join('/')
+              : null;
+            await tx.notificacao.createMany({
+              data: fornecedores.map((f) => ({
+                destinatarioId: f.id,
+                origemTipo: 'NOTA_LIQUIDADA',
+                origemNotaId: id,
+                mensagem: `Nota fiscal ${nota.serieNfe}/${nota.numeroNfe} foi liquidada`,
+                preview: dataBr ? `Pagamento em ${dataBr}` : null,
+                link: `/notas/${id}`,
+              })),
+            });
+          }
+        }
+      }
 
       return resBody;
     });
@@ -1575,5 +1655,71 @@ export class NotasService {
 
       return updated;
     });
+  }
+
+  async excluir(id: string, input: ExcluirNotaInput, actor: AuthUser, ip: string) {
+    const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
+    if (
+      !nota ||
+      nota.excluidaEm ||
+      (actor.perfil === Perfil.FORNECEDOR && nota.fornecedorId !== actor.empresaId)
+    ) {
+      throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    if (nota.statusPagamento === StatusPagamento.PAGA) {
+      throw new AppException(
+        'CANNOT_DELETE_PAID',
+        'Não é possível excluir uma nota fiscal já liquidada.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (actor.perfil === Perfil.FORNECEDOR && nota.statusPagamento !== StatusPagamento.PENDENTE) {
+      throw new AppException(
+        'FORBIDDEN',
+        'Fornecedores só podem excluir notas ainda em status Pendente.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const agora = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.notaFiscal.update({
+        where: { id },
+        data: {
+          excluidaEm: agora,
+          excluidaPorId: actor.id,
+          motivoExclusaoTipo: input.motivoTipo,
+          motivoExclusaoDetalhe: input.motivoDetalhe,
+          versao: { increment: 1 },
+        },
+      });
+
+      await tx.notificacao.updateMany({
+        where: { origemNotaId: id, lidaEm: null },
+        data: { lidaEm: agora },
+      });
+
+      await this.audit.log(
+        {
+          usuarioId: actor.id,
+          empresaId: nota.fornecedorId,
+          acao: 'NOTA_EXCLUIDA',
+          entidade: 'NotaFiscal',
+          entidadeId: id,
+          detalhe: {
+            motivoTipo: input.motivoTipo,
+            motivoDetalhe: input.motivoDetalhe,
+            serieNfe: nota.serieNfe,
+            numeroNfe: nota.numeroNfe,
+          },
+          ip,
+        },
+        tx,
+      );
+    });
+
+    return { ok: true, id, excluidaEm: agora.toISOString() };
   }
 }

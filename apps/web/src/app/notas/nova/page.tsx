@@ -161,6 +161,11 @@ export default function NovaNotaPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.pdfStorageKey) {
+      setError('Importe o PDF da DANFE para identificar a nota antes de salvar.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setError(null);
     setFieldErrors({});
     setSubmitting(true);
@@ -231,7 +236,9 @@ export default function NovaNotaPage() {
     }
   };
 
-  const pdfLocked = Boolean(form.pdfStorageKey);
+  const notaImportada = Boolean(form.pdfStorageKey);
+  const sensitiveLocked = true;
+  const nonSensitiveLocked = !notaImportada;
   const inputCls =
     'w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-sm text-[#E6E7EA] placeholder-[#6E737D] focus:border-[#5EA89E] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60';
   const labelCls = 'mb-1 block text-xs font-medium text-[#9CA1AA]';
@@ -253,7 +260,7 @@ export default function NovaNotaPage() {
               Registrar Nota Fiscal OPME
             </h1>
             <p className="truncate text-[11px] leading-tight text-[#7C818B]">
-              Importe o PDF da DANFE para preenchimento automático ou preencha abaixo.
+              Importe o PDF da DANFE para identificar a nota e liberar os campos não sensíveis.
             </p>
           </div>
         </div>
@@ -275,6 +282,17 @@ export default function NovaNotaPage() {
             <FileUp className="h-3.5 w-3.5" />
             {uploadingPdf ? 'Lendo PDF...' : 'Importar DANFE (PDF)'}
           </button>
+          {notaImportada && !error && (
+            <button
+              type="submit"
+              form="nova-nota-form"
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {submitting ? 'Salvando...' : 'Salvar Nota Fiscal'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -299,6 +317,16 @@ export default function NovaNotaPage() {
         </div>
       )}
 
+      {!notaImportada && (
+        <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#2A2C32] bg-[#18191B] px-3 py-2 text-xs text-[#9CA1AA]">
+          <Lock className="h-3.5 w-3.5 shrink-0 text-[#5EA89E]" />
+          <span>
+            Importe o PDF da DANFE acima para identificar a nota. Após a importação, os campos não
+            sensíveis serão liberados para edição.
+          </span>
+        </div>
+      )}
+
       {pdfFeedback && (
         <div className="mb-3 flex items-start gap-2 rounded-lg border border-emerald-900/50 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-300">
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
@@ -313,6 +341,7 @@ export default function NovaNotaPage() {
       )}
 
       <form
+        id="nova-nota-form"
         onSubmit={handleSubmit}
         className="space-y-4 rounded-xl border border-[#25272B] bg-[#18191B] p-4"
       >
@@ -324,7 +353,7 @@ export default function NovaNotaPage() {
             <select
               id="fornecedorId"
               required
-              disabled={pdfLocked && pdfFornecedorLocked}
+              disabled={!notaImportada || pdfFornecedorLocked}
               value={form.fornecedorId}
               onChange={set('fornecedorId')}
               className={inputCls}
@@ -356,7 +385,7 @@ export default function NovaNotaPage() {
                 <select
                   id="hospitalLocal"
                   required
-                  disabled={pdfLocked}
+                  disabled={sensitiveLocked}
                   value={form.hospitalLocal}
                   onChange={set('hospitalLocal')}
                   className={inputCls}
@@ -376,7 +405,7 @@ export default function NovaNotaPage() {
                 <input
                   id="hospitalLocal"
                   required
-                  disabled={pdfLocked}
+                  disabled={sensitiveLocked}
                   value={form.hospitalLocal}
                   onChange={set('hospitalLocal')}
                   className={inputCls}
@@ -393,7 +422,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="paciente"
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.paciente}
                 onChange={set('paciente')}
                 className={inputCls}
@@ -409,6 +438,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="atendimentoCodigo"
+                disabled={nonSensitiveLocked}
                 value={form.atendimentoCodigo}
                 onChange={set('atendimentoCodigo')}
                 placeholder="Ex: AT-2026-004312"
@@ -425,7 +455,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="convenio"
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.convenio}
                 onChange={set('convenio')}
                 placeholder="Ex: Unimed, Bradesco Saúde"
@@ -442,7 +472,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="numeroGuia"
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.numeroGuia}
                 onChange={set('numeroGuia')}
                 placeholder="Opcional"
@@ -457,7 +487,7 @@ export default function NovaNotaPage() {
               <input
                 id="dataCirurgia"
                 type="date"
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.dataCirurgia}
                 onChange={set('dataCirurgia')}
                 className={inputCls}
@@ -473,7 +503,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="cirurgiao"
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.cirurgiao}
                 onChange={set('cirurgiao')}
                 placeholder="Ex: Dra. Marina Alves (Ortopedia)"
@@ -498,7 +528,7 @@ export default function NovaNotaPage() {
               </label>
               <select
                 id="tipoNota"
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.tipoNota}
                 onChange={set('tipoNota')}
                 className={inputCls}
@@ -511,9 +541,14 @@ export default function NovaNotaPage() {
             <div className="sm:col-span-2 lg:col-span-4">
               <span className={labelCls}>Classificação (opcional — Repasse ou Venda)</span>
               <div className="flex flex-wrap items-center gap-4 rounded-md border border-[#2A2C32] bg-[#131416] px-3 py-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#E6E7EA]">
+                <label
+                  className={`inline-flex items-center gap-2 text-xs text-[#E6E7EA] ${
+                    nonSensitiveLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                  }`}
+                >
                   <input
                     type="checkbox"
+                    disabled={nonSensitiveLocked}
                     checked={form.classificacaoNota === 'REPASSE'}
                     onChange={(e) =>
                       setForm((prev) => ({
@@ -521,13 +556,18 @@ export default function NovaNotaPage() {
                         classificacaoNota: e.target.checked ? 'REPASSE' : '',
                       }))
                     }
-                    className="h-4 w-4 accent-[#2A6F68]"
+                    className="h-4 w-4 accent-[#2A6F68] disabled:cursor-not-allowed"
                   />
                   Repasse
                 </label>
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#E6E7EA]">
+                <label
+                  className={`inline-flex items-center gap-2 text-xs text-[#E6E7EA] ${
+                    nonSensitiveLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                  }`}
+                >
                   <input
                     type="checkbox"
+                    disabled={nonSensitiveLocked}
                     checked={form.classificacaoNota === 'VENDA'}
                     onChange={(e) =>
                       setForm((prev) => ({
@@ -535,7 +575,7 @@ export default function NovaNotaPage() {
                         classificacaoNota: e.target.checked ? 'VENDA' : '',
                       }))
                     }
-                    className="h-4 w-4 accent-[#2A6F68]"
+                    className="h-4 w-4 accent-[#2A6F68] disabled:cursor-not-allowed"
                   />
                   Venda
                 </label>
@@ -549,7 +589,7 @@ export default function NovaNotaPage() {
               <input
                 id="serieNfe"
                 required
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.serieNfe}
                 onChange={set('serieNfe')}
                 placeholder="1"
@@ -567,7 +607,7 @@ export default function NovaNotaPage() {
               <input
                 id="numeroNfe"
                 required
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.numeroNfe}
                 onChange={set('numeroNfe')}
                 placeholder="Ex: 12345"
@@ -586,7 +626,7 @@ export default function NovaNotaPage() {
                 id="dataEmissao"
                 type="date"
                 required
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.dataEmissao}
                 onChange={set('dataEmissao')}
                 className={inputCls}
@@ -602,7 +642,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="chaveAcesso"
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.chaveAcesso}
                 onChange={set('chaveAcesso')}
                 placeholder="Somente números (44 dígitos)"
@@ -629,7 +669,7 @@ export default function NovaNotaPage() {
               <input
                 id="valorTotal"
                 required
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.valorTotal}
                 onChange={set('valorTotal')}
                 placeholder="12400.00"
@@ -648,7 +688,7 @@ export default function NovaNotaPage() {
                 id="vencimento"
                 type="date"
                 required
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.vencimento}
                 onChange={set('vencimento')}
                 className={inputCls}
@@ -666,7 +706,7 @@ export default function NovaNotaPage() {
                 id="mesReferencia"
                 type="month"
                 required
-                disabled={pdfLocked}
+                disabled={sensitiveLocked}
                 value={form.mesReferencia}
                 onChange={set('mesReferencia')}
                 className={inputCls}
@@ -684,13 +724,13 @@ export default function NovaNotaPage() {
                 <textarea
                   id="observacoes"
                   rows={2}
-                  disabled={pdfLocked}
+                  disabled={sensitiveLocked}
                   value={form.observacoes}
                   onChange={set('observacoes')}
                   placeholder="Ex: Prótese total de joelho + cimento ortopédico (lote conferido no centro cirúrgico)"
                   className={inputCls}
                 />
-                {!pdfLocked && (
+                {false && (
                   <button
                     type="button"
                     onClick={() => {
@@ -902,8 +942,8 @@ export default function NovaNotaPage() {
           </Link>
           <button
             type="submit"
-            disabled={submitting}
-            className="rounded-lg bg-[#2A6F68] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#33827A] disabled:opacity-60"
+            disabled={submitting || !notaImportada}
+            className="rounded-lg bg-[#2A6F68] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#33827A] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? 'Salvando...' : 'Salvar Nota Fiscal'}
           </button>

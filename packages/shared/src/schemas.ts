@@ -270,13 +270,6 @@ export const updateNotaStatusSchema = z
         message: 'Motivo da rejeição é obrigatório',
       });
     }
-    if (data.status === StatusPagamento.EM_ANALISE_GLOSA && !data.motivo) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['motivo'],
-        message: 'Informe o motivo/detalhe da análise de glosa',
-      });
-    }
     if (data.status === StatusPagamento.APRAZADA) {
       if (!data.dataPrevisaoPagamento) {
         ctx.addIssue({
@@ -427,7 +420,42 @@ export const updatePreferenciasUiSchema = z
       .enum(['dataEmissao', 'dataCirurgia', 'vencimento', 'valorTotal'])
       .optional(),
     homeDefaultOrder: z.enum(['asc', 'desc']).optional(),
-    avatarId: z.enum(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'w1', 'w2', 'w3']).optional(),
+    avatarId: z.enum(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'w1', 'w2', 'w3']).optional(),
   })
   .strict();
 export type UpdatePreferenciasUiInput = z.infer<typeof updatePreferenciasUiSchema>;
+
+export const MOTIVOS_EXCLUSAO_NOTA = [
+  'INCLUSAO_DUPLICADA',
+  'ARQUIVO_ERRADO',
+  'FORNECEDOR_ERRADO',
+  'DADOS_INCORRETOS',
+  'OUTRO',
+] as const;
+
+export type MotivoExclusaoNota = (typeof MOTIVOS_EXCLUSAO_NOTA)[number];
+
+export const MOTIVO_EXCLUSAO_LABELS: Record<MotivoExclusaoNota, string> = {
+  INCLUSAO_DUPLICADA: 'Inclusão duplicada',
+  ARQUIVO_ERRADO: 'Arquivo PDF / DANFE errado',
+  FORNECEDOR_ERRADO: 'Fornecedor incorreto',
+  DADOS_INCORRETOS: 'Dados incorretos na nota',
+  OUTRO: 'Outro motivo',
+};
+
+export const excluirNotaSchema = z
+  .object({
+    confirmado: z.literal(true, {
+      errorMap: () => ({ message: 'Confirme a exclusão marcando a caixa de confirmação' }),
+    }),
+    motivoTipo: z.enum(MOTIVOS_EXCLUSAO_NOTA, {
+      errorMap: () => ({ message: 'Selecione o motivo da exclusão' }),
+    }),
+    motivoDetalhe: z
+      .string()
+      .trim()
+      .min(5, 'Descreva o motivo da exclusão (mínimo 5 caracteres)')
+      .max(500, 'Descrição deve ter no máximo 500 caracteres'),
+  })
+  .strict();
+export type ExcluirNotaInput = z.infer<typeof excluirNotaSchema>;

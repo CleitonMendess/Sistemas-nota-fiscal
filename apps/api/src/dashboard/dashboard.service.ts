@@ -24,7 +24,7 @@ export class DashboardService {
     const cutoffVencendo7dDate = parseDateOnly(addDaysIso(hoje, -113));
 
     // Por padrão exibe o GERAL; qualquer filtro aplicado reflete dinamicamente em todos os cards
-    const baseWhere: Prisma.NotaFiscalWhereInput = {};
+    const baseWhere: Prisma.NotaFiscalWhereInput = { excluidaEm: null };
     if (query.mesReferencia) baseWhere.mesReferencia = query.mesReferencia;
     if (query.status) baseWhere.statusPagamento = query.status;
     if (query.tipo) baseWhere.tipoNota = query.tipo;

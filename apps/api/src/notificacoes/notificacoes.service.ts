@@ -12,6 +12,8 @@ const OPEN_STATUSES: StatusPagamento[] = [
   StatusPagamento.EM_ANALISE_GLOSA,
 ];
 
+const FORNECEDOR_ORIGEM_TIPOS = ['NOTA_EM_ANALISE', 'NOTA_LIQUIDADA'];
+
 function parseDateOnly(iso: string): Date {
   return new Date(`${iso}T00:00:00.000Z`);
 }
@@ -45,12 +47,14 @@ export class NotificacoesService {
       }),
       this.prisma.notaFiscal.count({
         where: {
+          excluidaEm: null,
           statusPagamento: StatusPagamento.APRAZADA,
           dataPrevisaoPagamento: { gte: inicioHoje, lte: amanha },
         },
       }),
       this.prisma.notaFiscal.count({
         where: {
+          excluidaEm: null,
           statusPagamento: { in: OPEN_STATUSES },
           dataEmissao: { gte: cutoffVencida, lte: cutoffVencendo7d },
         },
@@ -94,14 +98,21 @@ export class NotificacoesService {
   async list(actor: AuthUser) {
     await this.ensureAlertasDiarios(actor);
 
+    const baseWhere = {
+      destinatarioId: actor.id,
+      ...(actor.perfil === Perfil.FORNECEDOR
+        ? { origemTipo: { in: FORNECEDOR_ORIGEM_TIPOS } }
+        : {}),
+    };
+
     const [rows, naoLidas] = await Promise.all([
       this.prisma.notificacao.findMany({
-        where: { destinatarioId: actor.id },
+        where: baseWhere,
         orderBy: { criadoEm: 'desc' },
         take: 50,
       }),
       this.prisma.notificacao.count({
-        where: { destinatarioId: actor.id, lidaEm: null },
+        where: { ...baseWhere, lidaEm: null },
       }),
     ]);
 
@@ -124,7 +135,13 @@ export class NotificacoesService {
     await this.ensureAlertasDiarios(actor);
 
     const total = await this.prisma.notificacao.count({
-      where: { destinatarioId: actor.id, lidaEm: null },
+      where: {
+        destinatarioId: actor.id,
+        lidaEm: null,
+        ...(actor.perfil === Perfil.FORNECEDOR
+          ? { origemTipo: { in: FORNECEDOR_ORIGEM_TIPOS } }
+          : {}),
+      },
     });
     return { total };
   }

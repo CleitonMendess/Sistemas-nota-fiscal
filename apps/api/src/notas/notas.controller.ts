@@ -23,6 +23,8 @@ import {
   createNotaSchema,
   CreateObservacaoInput,
   createObservacaoSchema,
+  ExcluirNotaInput,
+  excluirNotaSchema,
   ListNotasQuery,
   listNotasQuerySchema,
   Perfil,
@@ -217,5 +219,16 @@ export class NotasController {
     @Req() req: Request,
   ) {
     return this.service.conferirGestor(id, body, user, getClientIp(req));
+  }
+
+  @Post(':id/excluir')
+  @HttpCode(HttpStatus.OK)
+  excluir(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(excluirNotaSchema)) body: ExcluirNotaInput,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.service.excluir(id, body, user, getClientIp(req));
   }
 }

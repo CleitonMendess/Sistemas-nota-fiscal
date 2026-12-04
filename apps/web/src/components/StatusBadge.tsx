@@ -12,7 +12,7 @@ const DOT_COLORS: Record<string, string> = {
   [StatusPagamento.REJEITADA]: 'bg-rose-400/85',
 };
 
-const LABELS: Record<string, string> = {
+export const STATUS_LABELS: Record<string, string> = {
   [StatusPagamento.PENDENTE]: 'Pendente',
   [StatusPagamento.APROVADA]: 'Aprovada',
   [StatusPagamento.APRAZADA]: 'Sel. p/ pgto',
@@ -20,6 +20,8 @@ const LABELS: Record<string, string> = {
   [StatusPagamento.PAGA]: 'Liquidado',
   [StatusPagamento.REJEITADA]: 'Rejeitada',
 };
+
+const LABELS = STATUS_LABELS;
 
 export function StatusBadge({
   status,

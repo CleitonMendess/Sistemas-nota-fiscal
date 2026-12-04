@@ -65,6 +65,7 @@ model Usuario {
   auditorias       Auditoria[]          @relation("AuditoriasDoUsuario")
   sessoes          SessaoAutenticacao[]
   notasConferidas  NotaFiscal[]         @relation("NotasConferidasPeloGestor")
+  notasExcluidas   NotaFiscal[]         @relation("NotasExcluidasPorUsuario")
   observacoes      NotaObservacao[]     @relation("ObservacoesDoAutor")
   notificacoes     Notificacao[]        @relation("NotificacoesDoDestinatario")
 
@@ -105,6 +106,11 @@ model NotaFiscal {
   conferidoPorId        String?         @map("conferido_por_id")
   conferidoEm           DateTime?       @map("conferido_em")
   conferidoObservacao   String?         @map("conferido_observacao") @db.VarChar(500)
+  excluidaEm            DateTime?       @map("excluida_em")
+  excluidaPor           Usuario?        @relation("NotasExcluidasPorUsuario", fields: [excluidaPorId], references: [id], onDelete: Restrict)
+  excluidaPorId         String?         @map("excluida_por_id")
+  motivoExclusaoTipo    String?         @map("motivo_exclusao_tipo") @db.VarChar(50)
+  motivoExclusaoDetalhe String?         @map("motivo_exclusao_detalhe") @db.VarChar(500)
   versao                Int             @default(1)
   criadoEm              DateTime        @default(now()) @map("created_at")
   atualizadoEm          DateTime        @updatedAt @map("updated_at")
@@ -119,6 +125,7 @@ model NotaFiscal {
   @@index([dataCirurgia])
   @@index([dataEmissao])
   @@index([conferidoPorId])
+  @@index([excluidaEm])
   @@map("notas_fiscais")
 }
 

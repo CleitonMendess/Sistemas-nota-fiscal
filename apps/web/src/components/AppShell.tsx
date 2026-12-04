@@ -194,7 +194,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
   }, [loading, user, router]);
 
   const carregarNotificacoes = useCallback(async () => {
-    if (user?.perfil !== 'ADMIN') return;
+    if (!user) return;
     try {
       const [lista, naoLidasRes] = await Promise.all([
         apiFetchCached<{ data: NotificacaoItem[] }>('/notificacoes', 15_000),
@@ -205,14 +205,14 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
     } catch {
       // silencioso: sino não quebra o app se a API falhar
     }
-  }, [user?.perfil]);
+  }, [user]);
 
   useEffect(() => {
-    if (user?.perfil !== 'ADMIN') return;
+    if (!user) return;
     carregarNotificacoes();
     const interval = setInterval(carregarNotificacoes, 60_000);
     return () => clearInterval(interval);
-  }, [user?.perfil, carregarNotificacoes]);
+  }, [user, carregarNotificacoes]);
 
   const marcarLida = async (notif: NotificacaoItem) => {
     try {
@@ -264,15 +264,13 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
           <Link href={user.perfil === 'ADMIN' ? '/dashboard' : '/notas'} className="flex items-center">
             <LogoWordmark className="h-7 w-auto" />
           </Link>
-          {user.perfil === 'ADMIN' && (
-            <NotificationBell
-              notificacoes={notificacoes}
-              naoLidas={naoLidas}
-              onCarregar={carregarNotificacoes}
-              onMarcarLida={marcarLida}
-              dropdownClassName="left-0 top-9"
-            />
-          )}
+          <NotificationBell
+            notificacoes={notificacoes}
+            naoLidas={naoLidas}
+            onCarregar={carregarNotificacoes}
+            onMarcarLida={marcarLida}
+            dropdownClassName="left-0 top-9"
+          />
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto p-2.5">
@@ -356,16 +354,14 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
             <LogoWordmark className="h-7 w-auto" />
           </Link>
           <div className="flex items-center gap-3">
-            {user.perfil === 'ADMIN' && (
-              <NotificationBell
-                notificacoes={notificacoes}
-                naoLidas={naoLidas}
-                onCarregar={carregarNotificacoes}
-                onMarcarLida={marcarLida}
-                buttonClassName="relative rounded-lg p-1 text-[#C9CCD1] hover:bg-[#23252A]"
-                dropdownClassName="right-0 top-8"
-              />
-            )}
+            <NotificationBell
+              notificacoes={notificacoes}
+              naoLidas={naoLidas}
+              onCarregar={carregarNotificacoes}
+              onMarcarLida={marcarLida}
+              buttonClassName="relative rounded-lg p-1 text-[#C9CCD1] hover:bg-[#23252A]"
+              dropdownClassName="right-0 top-8"
+            />
             {user.perfil === 'ADMIN' && (
               <Link href="/dashboard" className="text-xs font-medium text-[#C9CCD1]">
                 Home
