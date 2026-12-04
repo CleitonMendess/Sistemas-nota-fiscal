@@ -260,7 +260,7 @@ export default function NovaNotaPage() {
               Registrar Nota Fiscal OPME
             </h1>
             <p className="truncate text-[11px] leading-tight text-[#7C818B]">
-              Importe o PDF da DANFE para identificar a nota e liberar os campos não sensíveis.
+              Importe o XML da NF-e ou PDF da DANFE para identificar a nota e liberar os campos não sensíveis.
             </p>
           </div>
         </div>
@@ -269,7 +269,7 @@ export default function NovaNotaPage() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/pdf,.pdf"
+            accept="application/pdf,.pdf,application/xml,text/xml,.xml"
             className="hidden"
             onChange={(e) => handlePdfSelect(e.target.files?.[0])}
           />
@@ -280,7 +280,7 @@ export default function NovaNotaPage() {
             className="inline-flex items-center gap-1.5 rounded-md bg-[#2A6F68] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#33827A] active:scale-[0.98] disabled:opacity-60"
           >
             <FileUp className="h-3.5 w-3.5" />
-            {uploadingPdf ? 'Lendo PDF...' : 'Importar DANFE (PDF)'}
+            {uploadingPdf ? 'Lendo arquivo...' : 'Importar NF-e (XML / PDF)'}
           </button>
           {notaImportada && !error && (
             <button

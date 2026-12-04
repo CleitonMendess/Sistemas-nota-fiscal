@@ -1,9 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { currentMonthSaoPaulo, isValidIsoDate, TipoNota } from '@opme/shared';
 import { randomUUID } from 'crypto';
+import { XMLParser } from 'fast-xml-parser';
 import * as fs from 'fs/promises';
 import * as path from 'path';
-// Importa lib/pdf-parse.js diretamente para evitar bug do index.js do pdf-parse@1.1.1 em ESM/Vitest
+// Importa lib/pdf-parse.js diretamente como fallback caso pdfjs-dist falhe
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require('pdf-parse/lib/pdf-parse.js') as (
   buf: Buffer,
@@ -78,6 +79,229 @@ export class DanfePdfParserService {
     if (!val) return undefined;
     const trimmed = val.replace(/\s+/g, ' ').trim().slice(0, maxLen);
     return trimmed.length >= 2 ? trimmed : undefined;
+  }
+
+  /**
+   * Limpa razão social de emitente/destinatário removendo códigos internos colados
+   * antes do nome (ex: "00123 - EMPRESA LTDA" ou "123456 EMPRESA LTDA") e CNPJ no fim.
+   */
+  private cleanEntityName(raw: string | undefined, maxLen = 180): string | undefined {
+    if (!raw) return undefined;
+    let v = raw.replace(/\s+/g, ' ').trim();
+    v = v.replace(/^\d{2,14}\s*[-–—:./]?\s+(?=[A-Za-zÀ-Úà-ú])/, '');
+    v = v.replace(/\s*(?:CNPJ|CPF)\s*[:.]?\s*[\d./-]+.*$/i, '');
+    v = v.replace(/[-–—|;:.,]+$/, '').trim();
+    return v.length >= 2 ? v.slice(0, maxLen) : undefined;
+  }
+
+  /**
+   * Extrai texto do PDF preservando layout visual via coordenadas (x, y) do pdfjs-dist.
+   * Agrupa trechos na mesma linha (tolerância Y <= 2.5pt) e ordena por X com espaçamento
+   * proporcional para evitar que colunas da DANFE se misturem.
+   */
+  private async extractPdfTextWithLayout(buffer: Buffer): Promise<string> {
+    try {
+      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const loadingTask = pdfjs.getDocument({
+        data: new Uint8Array(buffer),
+        useSystemFonts: true,
+        disableFontFace: true,
+      });
+      const doc = await loadingTask.promise;
+      const pageTexts: string[] = [];
+
+      for (let pageNum = 1; pageNum <= doc.numPages; pageNum += 1) {
+        const page = await doc.getPage(pageNum);
+        const content = await page.getTextContent();
+        type Chunk = { str: string; x: number; y: number; width: number };
+        const chunks: Chunk[] = [];
+
+        for (const item of content.items) {
+          if (!('str' in item) || !item.str) continue;
+          const str = item.str.replace(/\u0000/g, '');
+          if (!str.trim()) continue;
+          const x = Array.isArray(item.transform) ? Number(item.transform[4] ?? 0) : 0;
+          const y = Array.isArray(item.transform) ? Number(item.transform[5] ?? 0) : 0;
+          const width = Number(item.width ?? 0);
+          chunks.push({ str, x, y, width });
+        }
+
+        // Agrupa em linhas por coordenada Y (de cima para baixo)
+        chunks.sort((a, b) => b.y - a.y || a.x - b.x);
+        const lines: { y: number; items: Chunk[] }[] = [];
+        for (const chunk of chunks) {
+          const existing = lines.find((l) => Math.abs(l.y - chunk.y) <= 2.5);
+          if (existing) {
+            existing.items.push(chunk);
+          } else {
+            lines.push({ y: chunk.y, items: [chunk] });
+          }
+        }
+
+        const renderedLines = lines.map((line) => {
+          line.items.sort((a, b) => a.x - b.x);
+          let out = '';
+          let prevEnd = -Infinity;
+          for (const item of line.items) {
+            if (out && item.x - prevEnd > 1.5 && !out.endsWith(' ') && !item.str.startsWith(' ')) {
+              out += ' ';
+            }
+            out += item.str;
+            prevEnd = item.x + item.width;
+          }
+          return out.replace(/\s+/g, ' ').trim();
+        });
+
+        pageTexts.push(renderedLines.filter(Boolean).join('\n'));
+      }
+
+      const fullText = pageTexts.join('\n');
+      if (fullText.trim().length > 0) return fullText;
+    } catch {
+      // Fallback para pdf-parse se o PDF usar recurso não suportado pelo pdfjs
+    }
+
+    const pdfData = await pdfParse(buffer);
+    return pdfData.text || '';
+  }
+
+  private isXmlFile(buffer: Buffer, originalname?: string): boolean {
+    if (originalname && /\.xml$/i.test(originalname.trim())) return true;
+    const head = buffer.subarray(0, 200).toString('utf8').trimStart();
+    return head.startsWith('<?xml') || head.startsWith('<nfeProc') || head.startsWith('<NFe');
+  }
+
+  private getInfNfeFromXml(xmlText: string): { infNFe: Record<string, any>; protChave?: string } | null {
+    const parser = new XMLParser({
+      ignoreAttributes: false,
+      attributeNamePrefix: '@_',
+      parseTagValue: false,
+      trimValues: true,
+    });
+    const parsed = parser.parse(xmlText);
+    const nfeProc = parsed?.nfeProc;
+    const nfe = nfeProc?.NFe ?? parsed?.NFe;
+    const infNFe = nfe?.infNFe;
+    if (!infNFe || typeof infNFe !== 'object') return null;
+    const protChave = nfeProc?.protNFe?.infProt?.chNFe;
+    return { infNFe, protChave: typeof protChave === 'string' ? protChave : undefined };
+  }
+
+  parseXml(xmlText: string): { extracted: ParsedDanfeFields; items: ParsedDanfeItem[] } {
+    const found = this.getInfNfeFromXml(xmlText);
+    if (!found) {
+      throw new AppException(
+        'INVALID_XML',
+        'O arquivo XML enviado não é uma NF-e válida (tag infNFe não encontrada).',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    const { infNFe, protChave } = found;
+    const ide = infNFe.ide ?? {};
+    const emit = infNFe.emit ?? {};
+    const dest = infNFe.dest ?? {};
+    const icmsTot = infNFe.total?.ICMSTot ?? {};
+    const infAdic = infNFe.infAdic ?? {};
+    const detRaw = infNFe.det;
+    const detList: Record<string, any>[] = Array.isArray(detRaw) ? detRaw : detRaw ? [detRaw] : [];
+
+    const idAttr = typeof infNFe['@_Id'] === 'string' ? infNFe['@_Id'].replace(/^NFe/i, '') : '';
+    const chaveDigits = (protChave || idAttr).replace(/\D/g, '');
+
+    const result: ParsedDanfeFields = {
+      tipoNota: TipoNota.VENDA_DIRETA,
+    };
+
+    if (chaveDigits.length === 44) {
+      result.chaveAcesso = chaveDigits;
+    }
+
+    const cnpjEmit = String(emit.CNPJ ?? '').replace(/\D/g, '');
+    if (cnpjEmit.length === 14) result.cnpjEmitente = cnpjEmit;
+    if (emit.xNome) result.emitenteNome = this.cleanEntityName(String(emit.xNome), 200);
+    if (dest.xNome) result.hospitalLocal = this.cleanEntityName(String(dest.xNome), 150);
+
+    if (ide.serie !== undefined && ide.serie !== '') {
+      result.serieNfe = String(Number(ide.serie));
+    }
+    if (ide.nNF !== undefined && ide.nNF !== '') {
+      result.numeroNfe = String(Number(ide.nNF));
+    }
+
+    const dhEmi = String(ide.dhEmi ?? ide.dEmi ?? '');
+    const isoEmi = dhEmi.slice(0, 10);
+    if (isValidIsoDate(isoEmi)) result.dataEmissao = isoEmi;
+
+    const vNf = Number(String(icmsTot.vNF ?? '').replace(',', '.'));
+    if (Number.isFinite(vNf) && vNf > 0) {
+      result.valorTotal = vNf.toFixed(2);
+    }
+
+    // Tipo de nota (Remessa / Consignação)
+    const natOp = String(ide.natOp ?? '');
+    const hasRemessaCfop = detList.some((d) => /^[56]917$/.test(String(d?.prod?.CFOP ?? '')));
+    if (hasRemessaCfop || /(?:REMESSA|CONSIGNA[ÇC][ÃA]O)/i.test(natOp)) {
+      result.tipoNota = TipoNota.REMESSA;
+    }
+
+    // Vencimento pela primeira duplicata (cobr.dup.dVenc) ou fallback para dataEmissao
+    const dupRaw = infNFe.cobr?.dup;
+    const firstDup = Array.isArray(dupRaw) ? dupRaw[0] : dupRaw;
+    const dVenc = String(firstDup?.dVenc ?? '').slice(0, 10);
+    if (isValidIsoDate(dVenc)) {
+      result.vencimento = dVenc;
+    } else if (result.dataEmissao) {
+      result.vencimento = result.dataEmissao;
+    }
+
+    const refBase = result.vencimento || result.dataEmissao;
+    result.mesReferencia = refBase ? refBase.slice(0, 7) : currentMonthSaoPaulo();
+
+    // Extrai dados clínicos OPME das informações complementares do XML
+    const infCpl = [infAdic.infCpl, infAdic.infAdFisco].filter(Boolean).join('\n');
+    if (infCpl) {
+      const clinical = this.parseText(infCpl);
+      if (clinical.paciente) result.paciente = clinical.paciente;
+      if (clinical.atendimentoCodigo) result.atendimentoCodigo = clinical.atendimentoCodigo;
+      if (clinical.convenio) result.convenio = clinical.convenio;
+      if (clinical.numeroGuia) result.numeroGuia = clinical.numeroGuia;
+      if (clinical.cirurgiao) result.cirurgiao = clinical.cirurgiao;
+      if (clinical.dataCirurgia) result.dataCirurgia = clinical.dataCirurgia;
+      if (clinical.observacoes) result.observacoes = clinical.observacoes;
+    }
+
+    // Itens 100% estruturados direto das tags <det><prod>
+    const items: ParsedDanfeItem[] = detList
+      .filter((d) => d?.prod)
+      .map((d) => {
+        const prod = d.prod;
+        const codigo = prod.cProd ? String(prod.cProd).trim() : undefined;
+        const rawDesc = String(prod.xProd ?? '').replace(/\s+/g, ' ').trim();
+        const infAdProd = d.infAdProd ? String(d.infAdProd) : '';
+        const anvisaFromTag = prod.med?.cProdANVISA ? String(prod.med.cProdANVISA).trim() : undefined;
+        const anvisaFromAd = infAdProd.match(
+          /(?:Cod\.?\s*Anvisa|Reg\.?\s*(?:MS|Anvisa)|Anvisa)\s*[:.]?\s*(\d{8,15})/i,
+        )?.[1];
+        const anvisa = anvisaFromTag || anvisaFromAd;
+        const unidade = prod.uCom ? String(prod.uCom).trim().toUpperCase() : 'UN';
+        const qCom = Number(String(prod.qCom ?? '1').replace(',', '.'));
+        const quantidade = Number.isFinite(qCom) && qCom > 0 ? (Number.isInteger(qCom) ? qCom : Number(qCom.toFixed(2))) : 1;
+        const vUn = Number(String(prod.vUnCom ?? '').replace(',', '.'));
+        const vProd = Number(String(prod.vProd ?? '').replace(',', '.'));
+
+        return {
+          ...(codigo ? { codigo } : {}),
+          descricao: (rawDesc || 'Item OPME').slice(0, 180),
+          ...(anvisa ? { anvisa } : {}),
+          unidade,
+          quantidade,
+          ...(Number.isFinite(vUn) && vUn > 0 ? { valorUnitario: vUn.toFixed(2) } : {}),
+          ...(Number.isFinite(vProd) && vProd > 0 ? { valorTotal: vProd.toFixed(2) } : {}),
+        };
+      });
+
+    return { extracted: result, items };
   }
 
   /**
@@ -165,7 +389,7 @@ export class DanfePdfParserService {
       /RECEBEMOS\s+DE\s+([^\n]+?)\s+OS\s+PRODUTOS/i,
     );
     if (recebemosMatch) {
-      result.emitenteNome = this.cleanField(recebemosMatch[1], 200);
+      result.emitenteNome = this.cleanEntityName(recebemosMatch[1], 200);
     }
 
     // 3. Hospital / Destinatário — ex: "DESTINATÁRIO / REMETENTE\nNOME/RAZÃO SOCIAL\nHOSPITAL PALMAS MEDICAL LTDA"
@@ -173,7 +397,7 @@ export class DanfePdfParserService {
       /DESTINAT[ÁA]RIO\s*\/\s*REMETENTE[\s\S]{0,60}?NOME\s*\/\s*RAZ[ÃA]O\s+SOCIAL\s*\n([^\n]+)/i,
     );
     if (destMatch) {
-      result.hospitalLocal = this.cleanField(destMatch[1], 150);
+      result.hospitalLocal = this.cleanEntityName(destMatch[1], 150);
     }
 
     // 4. Tipo de nota (Remessa / Consignação vs Venda Direta)
@@ -289,31 +513,44 @@ export class DanfePdfParserService {
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
-    if (file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    const isXml = this.isXmlFile(file.buffer, file.originalname);
+    const isPdf = file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+
+    if (!isXml && !isPdf) {
       throw new AppException(
         'INVALID_PDF',
-        'O arquivo enviado não é um PDF válido.',
+        'O arquivo enviado não é um PDF (DANFE) nem um XML de NF-e válido.',
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
 
-    let parsedText = '';
-    try {
-      const pdfData = await pdfParse(file.buffer);
-      parsedText = pdfData.text || '';
-    } catch {
-      throw new AppException(
-        'PDF_PARSE_ERROR',
-        'Não foi possível ler o texto do PDF enviado. Verifique se o arquivo não está corrompido ou protegido por senha.',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
-    }
+    let extracted: ParsedDanfeFields;
+    let xmlItems: ParsedDanfeItem[] | null = null;
 
-    const extracted = this.parseText(parsedText);
+    if (isXml) {
+      const xmlResult = this.parseXml(file.buffer.toString('utf8'));
+      extracted = xmlResult.extracted;
+      xmlItems = xmlResult.items;
+    } else {
+      let parsedText = '';
+      try {
+        parsedText = await this.extractPdfTextWithLayout(file.buffer);
+      } catch {
+        throw new AppException(
+          'PDF_PARSE_ERROR',
+          'Não foi possível ler o texto do PDF enviado. Verifique se o arquivo não está corrompido ou protegido por senha.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
+      extracted = this.parseText(parsedText);
+    }
 
     await fs.mkdir(this.uploadsDir, { recursive: true });
-    const storageKey = `${randomUUID()}.pdf`;
+    const storageKey = `${randomUUID()}.${isXml ? 'xml' : 'pdf'}`;
     await fs.writeFile(path.join(this.uploadsDir, storageKey), file.buffer);
+    if (xmlItems) {
+      this.itemsCache.set(storageKey, xmlItems);
+    }
 
     // Campos fiscais obrigatórios para importação automática
     const requiredKeys: (keyof ParsedDanfeFields)[] = [
@@ -531,8 +768,9 @@ export class DanfePdfParserService {
     try {
       const absPath = this.getPdfAbsolutePath(safeKey);
       const buf = await fs.readFile(absPath);
-      const pdfData = await pdfParse(buf);
-      const items = this.extractItemsFromText(pdfData.text || '');
+      const items = this.isXmlFile(buf, safeKey)
+        ? this.parseXml(buf.toString('utf8')).items
+        : this.extractItemsFromText(await this.extractPdfTextWithLayout(buf));
       if (this.itemsCache.size >= 200) {
         const oldestKey = this.itemsCache.keys().next().value;
         if (oldestKey) this.itemsCache.delete(oldestKey);
