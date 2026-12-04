@@ -99,7 +99,7 @@ export class DanfePdfParserService {
    * Agrupa trechos na mesma linha (tolerância Y <= 2.5pt) e ordena por X com espaçamento
    * proporcional para evitar que colunas da DANFE se misturem.
    */
-  private async extractPdfTextWithLayout(buffer: Buffer): Promise<string> {
+  private async extractPdfTextWithLayoutOnly(buffer: Buffer): Promise<string> {
     try {
       const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
       const loadingTask = pdfjs.getDocument({
@@ -155,14 +155,29 @@ export class DanfePdfParserService {
         pageTexts.push(renderedLines.filter(Boolean).join('\n'));
       }
 
-      const fullText = pageTexts.join('\n');
-      if (fullText.trim().length > 0) return fullText;
+      return pageTexts.join('\n');
     } catch {
-      // Fallback para pdf-parse se o PDF usar recurso não suportado pelo pdfjs
+      return '';
     }
+  }
 
-    const pdfData = await pdfParse(buffer);
-    return pdfData.text || '';
+  /**
+   * Texto principal via pdf-parse (ordem de leitura que as regras de parseText/itens esperam).
+   * O leitor por coordenadas (pdfjs-dist) só entra como fallback quando o texto vem vazio
+   * (ex.: PDFs com fluxo de texto atípico).
+   */
+  private async extractPdfTextWithLayout(buffer: Buffer): Promise<string> {
+    let primary = '';
+    try {
+      primary = (await pdfParse(buffer)).text || '';
+    } catch {
+      primary = '';
+    }
+    if (primary.trim().length >= 50) return primary;
+    const layout = await this.extractPdfTextWithLayoutOnly(buffer);
+    if (layout.trim().length > 0) return layout;
+    if (primary) return primary;
+    throw new Error('PDF sem texto legível');
   }
 
   private isXmlFile(buffer: Buffer, originalname?: string): boolean {

@@ -43,6 +43,7 @@ export default function NovaNotaPage() {
 
   const [fornecedores, setFornecedores] = useState<EmpresaOption[]>([]);
   const [pdfFornecedorLocked, setPdfFornecedorLocked] = useState(false);
+  const [capturedFields, setCapturedFields] = useState<Set<string>>(new Set());
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [pdfFeedback, setPdfFeedback] = useState<{
     filename: string;
@@ -121,6 +122,7 @@ export default function NovaNotaPage() {
       });
 
       const ex = res.extracted;
+      setCapturedFields(new Set(res.capturedFields));
       setPdfFornecedorLocked(Boolean(res.resolvedFornecedorId));
       setForm((prev) => ({
         ...prev,
@@ -237,7 +239,8 @@ export default function NovaNotaPage() {
   };
 
   const notaImportada = Boolean(form.pdfStorageKey);
-  const sensitiveLocked = true;
+  // Campo sensível fica bloqueado só se veio da NF-e; o que a importação não capturou fica livre.
+  const lockedUnlessMissing = (field: string) => !notaImportada || capturedFields.has(field);
   const nonSensitiveLocked = !notaImportada;
   const inputCls =
     'w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-sm text-[#E6E7EA] placeholder-[#6E737D] focus:border-[#5EA89E] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60';
@@ -385,7 +388,7 @@ export default function NovaNotaPage() {
                 <select
                   id="hospitalLocal"
                   required
-                  disabled={sensitiveLocked}
+                  disabled={lockedUnlessMissing('hospitalLocal')}
                   value={form.hospitalLocal}
                   onChange={set('hospitalLocal')}
                   className={inputCls}
@@ -405,7 +408,7 @@ export default function NovaNotaPage() {
                 <input
                   id="hospitalLocal"
                   required
-                  disabled={sensitiveLocked}
+                  disabled={lockedUnlessMissing('hospitalLocal')}
                   value={form.hospitalLocal}
                   onChange={set('hospitalLocal')}
                   className={inputCls}
@@ -422,7 +425,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="paciente"
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('paciente')}
                 value={form.paciente}
                 onChange={set('paciente')}
                 className={inputCls}
@@ -455,7 +458,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="convenio"
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('convenio')}
                 value={form.convenio}
                 onChange={set('convenio')}
                 placeholder="Ex: Unimed, Bradesco Saúde"
@@ -472,7 +475,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="numeroGuia"
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('numeroGuia')}
                 value={form.numeroGuia}
                 onChange={set('numeroGuia')}
                 placeholder="Opcional"
@@ -487,7 +490,7 @@ export default function NovaNotaPage() {
               <input
                 id="dataCirurgia"
                 type="date"
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('dataCirurgia')}
                 value={form.dataCirurgia}
                 onChange={set('dataCirurgia')}
                 className={inputCls}
@@ -503,7 +506,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="cirurgiao"
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('cirurgiao')}
                 value={form.cirurgiao}
                 onChange={set('cirurgiao')}
                 placeholder="Ex: Dra. Marina Alves (Ortopedia)"
@@ -528,7 +531,7 @@ export default function NovaNotaPage() {
               </label>
               <select
                 id="tipoNota"
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('tipoNota')}
                 value={form.tipoNota}
                 onChange={set('tipoNota')}
                 className={inputCls}
@@ -589,7 +592,7 @@ export default function NovaNotaPage() {
               <input
                 id="serieNfe"
                 required
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('serieNfe')}
                 value={form.serieNfe}
                 onChange={set('serieNfe')}
                 placeholder="1"
@@ -607,7 +610,7 @@ export default function NovaNotaPage() {
               <input
                 id="numeroNfe"
                 required
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('numeroNfe')}
                 value={form.numeroNfe}
                 onChange={set('numeroNfe')}
                 placeholder="Ex: 12345"
@@ -626,7 +629,7 @@ export default function NovaNotaPage() {
                 id="dataEmissao"
                 type="date"
                 required
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('dataEmissao')}
                 value={form.dataEmissao}
                 onChange={set('dataEmissao')}
                 className={inputCls}
@@ -642,7 +645,7 @@ export default function NovaNotaPage() {
               </label>
               <input
                 id="chaveAcesso"
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('chaveAcesso')}
                 value={form.chaveAcesso}
                 onChange={set('chaveAcesso')}
                 placeholder="Somente números (44 dígitos)"
@@ -669,7 +672,7 @@ export default function NovaNotaPage() {
               <input
                 id="valorTotal"
                 required
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('valorTotal')}
                 value={form.valorTotal}
                 onChange={set('valorTotal')}
                 placeholder="12400.00"
@@ -688,7 +691,7 @@ export default function NovaNotaPage() {
                 id="vencimento"
                 type="date"
                 required
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('vencimento')}
                 value={form.vencimento}
                 onChange={set('vencimento')}
                 className={inputCls}
@@ -706,7 +709,7 @@ export default function NovaNotaPage() {
                 id="mesReferencia"
                 type="month"
                 required
-                disabled={sensitiveLocked}
+                disabled={lockedUnlessMissing('mesReferencia')}
                 value={form.mesReferencia}
                 onChange={set('mesReferencia')}
                 className={inputCls}
@@ -724,7 +727,7 @@ export default function NovaNotaPage() {
                 <textarea
                   id="observacoes"
                   rows={2}
-                  disabled={sensitiveLocked}
+                  disabled={lockedUnlessMissing('observacoes')}
                   value={form.observacoes}
                   onChange={set('observacoes')}
                   placeholder="Ex: Prótese total de joelho + cimento ortopédico (lote conferido no centro cirúrgico)"
