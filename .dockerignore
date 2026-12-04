@@ -1,0 +1,17 @@
+.git
+.github
+.env
+.env.*
+node_modules
+**/node_modules
+**/.next
+**/dist
+apps/api/uploads
+docs
+specs
+.specs
+.superpowers
+*.tar.gz
+*.pdf
+*.html
+*:Zone.Identifier

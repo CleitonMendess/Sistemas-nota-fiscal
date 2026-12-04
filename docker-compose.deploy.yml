@@ -1,0 +1,133 @@
+# Produção na VPS: https://jpsys.duckdns.org/opmenfe (e pelo IP 217.216.82.25).
+# O Traefik central (rede externa traefik_proxy) termina o HTTPS, emite os certificados
+# DuckDNS e roteia pelos labels abaixo; este projeto não publica nenhuma porta no host.
+# Segredos ficam apenas em .env.production (chmod 600), fora do Git.
+#   docker compose -f docker-compose.deploy.yml --env-file .env.production up -d
+name: opmenfe
+
+services:
+  opme-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: opme_nf
+      POSTGRES_USER: opme_nf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}
+    volumes:
+      - opme_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U opme_nf -d opme_nf]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      internal:
+        aliases: [opme-db]
+
+  opme-api:
+    build:
+      context: .
+      dockerfile: infra/api.Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: '3333'
+      DATABASE_URL: postgresql://opme_nf:${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}@opme-db:5432/opme_nf?schema=public
+      CORS_ORIGIN: https://jpsys.duckdns.org,https://217.216.82.25
+      COOKIE_PATH_PREFIX: /opmenfe
+      JWT_SECRET: ${JWT_SECRET:?Configure JWT_SECRET}
+      AUDIT_IP_PEPPER: ${AUDIT_IP_PEPPER:?Configure AUDIT_IP_PEPPER}
+      PHI_ENCRYPTION_KEY_VERSION: ${PHI_ENCRYPTION_KEY_VERSION:-v1}
+      PHI_ENCRYPTION_KEYS: ${PHI_ENCRYPTION_KEYS:?Configure PHI_ENCRYPTION_KEYS}
+    volumes:
+      - opme_uploads_data:/app/apps/api/uploads
+    depends_on:
+      opme-db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3333/api/v1/health]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      internal:
+        aliases: [opme-api]
+
+  opme-web:
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+      args:
+        NEXT_PUBLIC_BASE_PATH: /opmenfe
+        NEXT_PUBLIC_API_URL: /opmenfe/api/v1
+        API_INTERNAL_URL: http://opme-api:3333
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://opme-api:3333
+    depends_on:
+      opme-api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/opmenfe/login]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      internal:
+        aliases: [opme-web]
+      traefik_proxy: {}
+    labels:
+      traefik.enable: 'true'
+      traefik.docker.network: traefik_proxy
+      traefik.http.services.opme-web.loadbalancer.server.port: '3000'
+
+      # Rate limit no login (5 req/min por IP, burst 5)
+      traefik.http.middlewares.opmenfe-login-limit.ratelimit.average: '5'
+      traefik.http.middlewares.opmenfe-login-limit.ratelimit.period: 1m
+      traefik.http.middlewares.opmenfe-login-limit.ratelimit.burst: '5'
+
+      # Rota principal (DuckDNS)
+      traefik.http.routers.opmenfe-web-duckdns.rule: Host(`jpsys.duckdns.org`) && PathPrefix(`/opmenfe`)
+      traefik.http.routers.opmenfe-web-duckdns.entrypoints: websecure
+      traefik.http.routers.opmenfe-web-duckdns.tls: 'true'
+      traefik.http.routers.opmenfe-web-duckdns.tls.certresolver: duckdns
+      traefik.http.routers.opmenfe-web-duckdns.priority: '10'
+      traefik.http.routers.opmenfe-web-duckdns.middlewares: secure-headers@file
+      traefik.http.routers.opmenfe-web-duckdns.service: opme-web
+
+      # Rota principal (IP)
+      traefik.http.routers.opmenfe-web-ip.rule: Host(`217.216.82.25`) && PathPrefix(`/opmenfe`)
+      traefik.http.routers.opmenfe-web-ip.entrypoints: websecure
+      traefik.http.routers.opmenfe-web-ip.tls: 'true'
+      traefik.http.routers.opmenfe-web-ip.priority: '10'
+      traefik.http.routers.opmenfe-web-ip.middlewares: secure-headers@file
+      traefik.http.routers.opmenfe-web-ip.service: opme-web
+
+      # Rota rate-limited para POST /opmenfe/api/v1/auth/login (DuckDNS)
+      traefik.http.routers.opmenfe-login-duckdns.rule: Host(`jpsys.duckdns.org`) && Method(`POST`) && Path(`/opmenfe/api/v1/auth/login`)
+      traefik.http.routers.opmenfe-login-duckdns.entrypoints: websecure
+      traefik.http.routers.opmenfe-login-duckdns.tls: 'true'
+      traefik.http.routers.opmenfe-login-duckdns.tls.certresolver: duckdns
+      traefik.http.routers.opmenfe-login-duckdns.priority: '300'
+      traefik.http.routers.opmenfe-login-duckdns.middlewares: opmenfe-login-limit@docker,secure-headers@file
+      traefik.http.routers.opmenfe-login-duckdns.service: opme-web
+
+      # Rota rate-limited para POST /opmenfe/api/v1/auth/login (IP)
+      traefik.http.routers.opmenfe-login-ip.rule: Host(`217.216.82.25`) && Method(`POST`) && Path(`/opmenfe/api/v1/auth/login`)
+      traefik.http.routers.opmenfe-login-ip.entrypoints: websecure
+      traefik.http.routers.opmenfe-login-ip.tls: 'true'
+      traefik.http.routers.opmenfe-login-ip.priority: '300'
+      traefik.http.routers.opmenfe-login-ip.middlewares: opmenfe-login-limit@docker,secure-headers@file
+      traefik.http.routers.opmenfe-login-ip.service: opme-web
+
+volumes:
+  opme_postgres_data:
+  opme_uploads_data:
+
+networks:
+  internal:
+  traefik_proxy:
+    external: true

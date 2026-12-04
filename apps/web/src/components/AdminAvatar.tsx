@@ -37,13 +37,15 @@ function hashKey(input: string): number {
   return hash >>> 0;
 }
 
+const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
+
 export function getAdminAvatarSrc(seed?: string | null, avatarId?: string | null): string {
   if (avatarId && VALID_IDS.has(avatarId)) {
-    return `/avatars/open-peeps/${avatarId}.svg`;
+    return `${BASE_PATH}/avatars/open-peeps/${avatarId}.svg`;
   }
   const normalized = (seed || 'admin').trim() || 'admin';
   const index = hashKey(normalized) % ADMIN_AVATARS.length;
-  return `/avatars/open-peeps/${ADMIN_AVATARS[index].id}.svg`;
+  return `${BASE_PATH}/avatars/open-peeps/${ADMIN_AVATARS[index].id}.svg`;
 }
 
 interface AdminAvatarProps {

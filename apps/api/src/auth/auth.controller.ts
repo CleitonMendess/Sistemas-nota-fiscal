@@ -37,13 +37,18 @@ export class AuthController {
     private readonly prisma: PrismaService,
   ) {}
 
+  private getRefreshCookiePath(): string {
+    const prefix = (process.env.COOKIE_PATH_PREFIX || '').replace(/\/+$/, '');
+    return `${prefix}/api/v1/auth`;
+  }
+
   private setRefreshCookie(res: Response, token: string, maxAgeMs: number) {
     const isProd = process.env.NODE_ENV === 'production';
     res.cookie(REFRESH_COOKIE_NAME, token, {
       httpOnly: true,
       secure: isProd,
       sameSite: 'strict',
-      path: '/api/v1/auth',
+      path: this.getRefreshCookiePath(),
       maxAge: maxAgeMs,
     });
   }
@@ -54,7 +59,7 @@ export class AuthController {
       httpOnly: true,
       secure: isProd,
       sameSite: 'strict',
-      path: '/api/v1/auth',
+      path: this.getRefreshCookiePath(),
     });
   }
 
