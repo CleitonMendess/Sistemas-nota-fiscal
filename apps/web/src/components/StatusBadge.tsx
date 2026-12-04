@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { ShieldCheck } from 'lucide-react';
 import { StatusPagamento } from '@opme/shared';
 
 const DOT_COLORS: Record<string, string> = {
@@ -35,7 +34,7 @@ export function StatusBadge({
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {!hidePendenteBecauseOverdue && (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2C2E33] bg-[#1F2125] px-2.5 py-0.5 text-[11px] font-medium text-[#D5D8DE]">
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#2C2E33] bg-[#1F2125] px-2.5 py-0.5 text-[11px] font-medium text-[#D5D8DE]">
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_COLORS[status] || 'bg-slate-400'}`}
           />
@@ -44,7 +43,7 @@ export function StatusBadge({
       )}
 
       {vencida && (
-        <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/30 bg-transparent px-2 py-0.5 text-[10px] font-medium text-rose-300/90">
+        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-rose-400/30 bg-rose-950/20 px-2 py-0.5 text-[10px] font-medium text-rose-300/90">
           <span className="h-1.5 w-1.5 rounded-full bg-rose-400/85" />
           Vencida
         </span>

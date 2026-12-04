@@ -10,16 +10,43 @@
     color-scheme: dark;
   }
 
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2e3138 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #2e3138;
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #424650;
+  }
+
   button,
   a,
   select,
   input,
   textarea {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5EA89E]/40 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111214];
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5EA89E]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111214];
   }
 
   button:not(:disabled) {
-    @apply cursor-pointer transition-colors duration-150;
+    @apply cursor-pointer transition-[color,background-color,border-color,transform,opacity] duration-150;
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.985);
   }
 
   input,
@@ -29,7 +56,29 @@
     color: #e6e7ea;
     border-color: #2a2c32;
     color-scheme: dark;
+    transition: border-color 150ms ease, background-color 150ms ease;
   }
+
+  input:hover:not(:disabled):not(:focus),
+  select:hover:not(:disabled):not(:focus),
+  textarea:hover:not(:disabled):not(:focus) {
+    border-color: #3a3d45;
+  }
+}
+
+@keyframes enterFade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-enter {
+  animation: enterFade 180ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

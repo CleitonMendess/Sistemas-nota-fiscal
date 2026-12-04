@@ -23,7 +23,7 @@ import { currentMonthSaoPaulo, formatCurrencyBr, formatDateBr } from '@opme/shar
 import { AppShell } from '@/components/AppShell';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useAuth } from '@/contexts/AuthContext';
-import { apiFetch, apiFetchCached } from '@/lib/api';
+import { apiFetch, apiFetchCached, prefetchNotaDetail } from '@/lib/api';
 
 interface DashboardResumo {
   mesReferencia: string;
@@ -296,6 +296,7 @@ export default function HomeDashboardPage() {
             <div className="flex items-center gap-1.5">
               <Link
                 href={`/notas/${n.id}`}
+                onMouseEnter={() => prefetchNotaDetail(n.id)}
                 className="font-semibold tabular-nums text-brand-700 hover:underline dark:text-[#5EA89E]"
               >
                 {n.numeroNfe}

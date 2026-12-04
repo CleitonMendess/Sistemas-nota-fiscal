@@ -35,8 +35,12 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#111214] px-4 py-12">
-      <div className="w-full max-w-md rounded-xl border border-[#25272B] bg-[#18191B] p-8">
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#111214] px-4 py-12">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[620px] -translate-x-1/2 rounded-full bg-[#2A6F68]/10 blur-3xl"
+      />
+      <div className="animate-enter relative w-full max-w-md rounded-xl border border-[#25272B] bg-[#18191B]/95 p-8 shadow-2xl shadow-black/50 backdrop-blur-sm">
         <div className="mb-8 text-center">
           <LogoWordmark className="mx-auto mb-3 h-10 w-auto" />
           <p className="mt-1 text-xs text-[#9CA3AF]">

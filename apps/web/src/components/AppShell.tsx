@@ -88,7 +88,7 @@ function NotificationBell({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
           <div
-            className={`absolute z-50 w-80 overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-xl ${
+            className={`animate-enter absolute z-50 w-80 overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-2xl shadow-black/60 ${
               dropdownClassName ?? 'right-0 top-9'
             }`}
           >
@@ -253,7 +253,13 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen bg-[#111214] text-[#E6E7EA]">
-      <aside className="hidden w-56 shrink-0 flex-col border-r border-[#25272B] bg-[#161719] lg:sticky lg:top-0 lg:flex lg:h-screen print:hidden">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-[#2A6F68] focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-white"
+      >
+        Pular para o conteúdo
+      </a>
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-[#25272B] bg-[#161719] lg:sticky lg:top-0 lg:z-30 lg:flex lg:h-screen print:hidden">
         <div className="flex items-center justify-between gap-2.5 border-b border-[#25272B] px-3.5 py-3">
           <Link href={user.perfil === 'ADMIN' ? '/dashboard' : '/notas'} className="flex items-center">
             <LogoWordmark className="h-7 w-auto" />
@@ -377,7 +383,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 sm:px-6 lg:px-6 print:p-0">
+        <main id="main-content" className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 sm:px-6 lg:px-6 print:p-0">
           {forbidden ? (
             <div className="mx-auto mt-16 max-w-md rounded-xl border border-[#2A2C30] bg-[#18191B] p-8 text-center">
               <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-rose-400" />

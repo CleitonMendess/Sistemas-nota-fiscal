@@ -24,7 +24,14 @@ import { AdminAvatar } from '@/components/AdminAvatar';
 import { AppShell } from '@/components/AppShell';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useAuth } from '@/contexts/AuthContext';
-import { ApiError, apiFetch, generateIdempotencyKey, openNotaPdf } from '@/lib/api';
+import {
+  ApiError,
+  apiFetch,
+  apiFetchCached,
+  generateIdempotencyKey,
+  invalidateApiCache,
+  openNotaPdf,
+} from '@/lib/api';
 
 interface NotaDetail {
   id: string;
@@ -133,30 +140,41 @@ export default function NotaDetailPage() {
   const [busy, setBusy] = useState(false);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setNotFound(false);
-    try {
-      const [n, h, oh, o] = await Promise.all([
-        apiFetch<NotaDetail>(`/notas/${id}`),
-        apiFetch<{ data: HistoryEntry[] }>(`/notas/${id}/historico`),
-        apiFetch<{ data: HistoryEntry[] }>(`/notas/${id}/historico-operacional`),
-        apiFetch<{ data: ObservacaoResumo[] }>(`/notas/${id}/observacoes`),
-      ]);
-      setNota(n);
-      setHistory(h.data);
-      setOpHistory(oh.data);
-      setObservacoes(o.data);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        setNotFound(true);
-      } else {
-        setFeedback({ type: 'err', msg: 'Erro ao carregar a nota fiscal.' });
+  const load = useCallback(
+    async (forceRefresh = false) => {
+      if (forceRefresh) {
+        invalidateApiCache(`/notas/${id}`);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+      setNotFound(false);
+
+      // Dispara dados secundários em paralelo sem bloquear a renderização principal da nota
+      const secondaryPromise = Promise.allSettled([
+        apiFetchCached<{ data: HistoryEntry[] }>(`/notas/${id}/historico`, 20_000),
+        apiFetchCached<{ data: HistoryEntry[] }>(`/notas/${id}/historico-operacional`, 20_000),
+        apiFetchCached<{ data: ObservacaoResumo[] }>(`/notas/${id}/observacoes`, 20_000),
+      ]);
+
+      try {
+        const n = await apiFetchCached<NotaDetail>(`/notas/${id}`, 20_000);
+        setNota(n);
+        setLoading(false);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFound(true);
+        } else {
+          setFeedback({ type: 'err', msg: 'Erro ao carregar a nota fiscal.' });
+        }
+        setLoading(false);
+        return;
+      }
+
+      const [hRes, ohRes, oRes] = await secondaryPromise;
+      if (hRes.status === 'fulfilled') setHistory(hRes.value.data);
+      if (ohRes.status === 'fulfilled') setOpHistory(ohRes.value.data);
+      if (oRes.status === 'fulfilled') setObservacoes(oRes.value.data);
+    },
+    [id],
+  );
 
   useEffect(() => {
     if (user && id) load();
@@ -200,7 +218,7 @@ export default function NotaDetailPage() {
       setModalAction(null);
       setMotivo('');
       setFeedback({ type: 'ok', msg: successMsg });
-      await load();
+      await load(true);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -224,7 +242,7 @@ export default function NotaDetailPage() {
       setModalAction(null);
       setObsConferencia('');
       setFeedback({ type: 'ok', msg: 'Aval final registrado: nota marcada como Conferida!' });
-      await load();
+      await load(true);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -279,7 +297,7 @@ export default function NotaDetailPage() {
         setFeedback({ type: 'ok', msg: 'Dados da nota atualizados.' });
       }
       setModalAction(null);
-      await load();
+      await load(true);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -301,6 +319,7 @@ export default function NotaDetailPage() {
         body: { texto: obsTexto.trim() },
       });
       setObsTexto('');
+      invalidateApiCache(`/notas/${nota.id}/observacoes`);
       const r = await apiFetch<{ data: ObservacaoResumo[] }>(
         `/notas/${nota.id}/observacoes`,
       );
@@ -337,7 +356,7 @@ export default function NotaDetailPage() {
         type: 'ok',
         msg: glosaFlag ? 'Glosa do material registrada.' : 'Glosa do material removida.',
       });
-      await load();
+      await load(true);
     } catch (err) {
       setFeedback({
         type: 'err',

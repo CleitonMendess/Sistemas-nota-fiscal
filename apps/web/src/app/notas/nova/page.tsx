@@ -238,21 +238,43 @@ export default function NovaNotaPage() {
 
   return (
     <AppShell>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#25272B] pb-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Link
             href="/notas"
-            className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-[#9CA1AA] hover:text-[#F3F4F6]"
+            aria-label="Voltar para notas"
+            title="Voltar para notas"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#2A2C32] bg-[#18191B] text-[#9CA1AA] transition hover:border-[#3A3D45] hover:bg-[#222429] hover:text-[#F3F4F6]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Voltar para notas
           </Link>
-          <h1 className="text-lg font-semibold tracking-tight text-[#F3F4F6]">
-            Registrar ou Importar Nota Fiscal OPME
-          </h1>
-          <p className="text-xs text-[#7C818B]">
-            Envie o PDF da NF-e (DANFE) para preenchimento automático ou preencha abaixo.
-          </p>
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-semibold leading-tight tracking-tight text-[#F3F4F6]">
+              Registrar Nota Fiscal OPME
+            </h1>
+            <p className="truncate text-[11px] leading-tight text-[#7C818B]">
+              Importe o PDF da DANFE para preenchimento automático ou preencha abaixo.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => handlePdfSelect(e.target.files?.[0])}
+          />
+          <button
+            type="button"
+            disabled={uploadingPdf}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#2A6F68] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#33827A] active:scale-[0.98] disabled:opacity-60"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            {uploadingPdf ? 'Lendo PDF...' : 'Importar DANFE (PDF)'}
+          </button>
         </div>
       </div>
 
@@ -277,51 +299,18 @@ export default function NovaNotaPage() {
         </div>
       )}
 
-      {/* Importação rápida de PDF (DANFE) */}
-      <div className="mb-4 rounded-xl border border-[#25272B] bg-[#18191B] px-4 py-3">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-[#F3F4F6]">
-              Importar DANFE (PDF)
-            </h2>
-            <p className="mt-0.5 text-xs text-[#7C818B]">
-              Preenche automaticamente os dados fiscais e clínicos do PDF.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/pdf,.pdf"
-              className="hidden"
-              onChange={(e) => handlePdfSelect(e.target.files?.[0])}
-            />
-            <button
-              type="button"
-              disabled={uploadingPdf}
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A6F68] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#33827A] disabled:opacity-60"
-            >
-              <FileUp className="h-3.5 w-3.5" />
-              {uploadingPdf ? 'Lendo PDF...' : 'Selecionar PDF'}
-            </button>
+      {pdfFeedback && (
+        <div className="mb-3 flex items-start gap-2 rounded-lg border border-emerald-900/50 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-300">
+          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+          <div>
+            <strong>{pdfFeedback.filename}</strong> anexado ({pdfFeedback.capturedCount} campo(s) preenchido(s)).
+            <span className="mt-0.5 flex items-center gap-1 text-[#9CA1AA]">
+              <Lock className="h-3 w-3 shrink-0" />
+              Dados da NF-e bloqueados por segurança. Você pode editar apenas o Código do Atendimento e marcar Repasse ou Venda (opcional).
+            </span>
           </div>
         </div>
-
-        {pdfFeedback && (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-900/50 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-300">
-            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-            <div>
-              <strong>{pdfFeedback.filename}</strong> anexado ({pdfFeedback.capturedCount} campo(s) preenchido(s)).
-              <span className="mt-0.5 flex items-center gap-1 text-[#9CA1AA]">
-                <Lock className="h-3 w-3 shrink-0" />
-                Dados da NF-e bloqueados por segurança. Você pode editar apenas o Código do Atendimento e marcar Repasse ou Venda (opcional).
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
+      )}
 
       <form
         onSubmit={handleSubmit}
@@ -363,14 +352,36 @@ export default function NovaNotaPage() {
               <label htmlFor="hospitalLocal" className={labelCls}>
                 Hospital / Unidade *
               </label>
-              <input
-                id="hospitalLocal"
-                required
-                disabled={pdfLocked}
-                value={form.hospitalLocal}
-                onChange={set('hospitalLocal')}
-                className={inputCls}
-              />
+              {user?.perfil === 'ADMIN' ? (
+                <select
+                  id="hospitalLocal"
+                  required
+                  disabled={pdfLocked}
+                  value={form.hospitalLocal}
+                  onChange={set('hospitalLocal')}
+                  className={inputCls}
+                >
+                  <option value="">Selecione...</option>
+                  {form.hospitalLocal &&
+                    !fornecedores.some((f) => f.razaoSocial === form.hospitalLocal) && (
+                      <option value={form.hospitalLocal}>{form.hospitalLocal}</option>
+                    )}
+                  {fornecedores.map((f) => (
+                    <option key={f.id} value={f.razaoSocial}>
+                      {f.razaoSocial}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="hospitalLocal"
+                  required
+                  disabled={pdfLocked}
+                  value={form.hospitalLocal}
+                  onChange={set('hospitalLocal')}
+                  className={inputCls}
+                />
+              )}
               {fieldErrors.hospitalLocal && (
                 <p className="mt-1 text-xs text-rose-400">{fieldErrors.hospitalLocal}</p>
               )}

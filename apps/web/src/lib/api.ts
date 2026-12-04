@@ -108,6 +108,11 @@ export function invalidateApiCache(prefix?: string) {
   }
 }
 
+export function prefetchNotaDetail(id: string) {
+  if (!id) return;
+  void apiFetchCached(`/notas/${id}`, 20_000).catch(() => {});
+}
+
 export async function apiFetchCached<T>(path: string, ttlMs = 30_000): Promise<T> {
   const now = Date.now();
   const cached = responseCache.get(path);
