@@ -63,7 +63,7 @@ export class DashboardService {
       AND: [baseWhere, { statusPagamento: { in: OPEN_STATUSES } }],
     };
 
-    const [grouped, vencidasAgg, vencendoAgg, pendentesNaoVencidas] = await Promise.all([
+    const [grouped, vencidasAgg, vencendoAgg, pendentesNaoVencidas, aguardandoConferenciaGestor] = await Promise.all([
       this.prisma.notaFiscal.groupBy({
         by: ['statusPagamento'],
         where: baseWhere,
@@ -93,6 +93,24 @@ export class DashboardService {
             baseWhere,
             { statusPagamento: StatusPagamento.PENDENTE },
             { dataEmissao: { gte: cutoffVencidaDate } },
+          ],
+        },
+      }),
+      this.prisma.notaFiscal.count({
+        where: {
+          AND: [
+            baseWhere,
+            {
+              conferidoPorId: null,
+              statusPagamento: {
+                in: [
+                  StatusPagamento.APROVADA,
+                  StatusPagamento.APRAZADA,
+                  StatusPagamento.EM_ANALISE_GLOSA,
+                  StatusPagamento.PAGA,
+                ],
+              },
+            },
           ],
         },
       }),
@@ -143,7 +161,7 @@ export class DashboardService {
         PAGA: paga.count,
         REJEITADA: rejeitada.count,
       },
-      aguardandoConferenciaGestor: 0,
+      aguardandoConferenciaGestor,
       alertasVencimento: {
         vencidas: {
           valor: vencidasAgg._sum.valorTotal

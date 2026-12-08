@@ -699,7 +699,12 @@ describe('OPME API Integration Tests', () => {
       .get('/api/v1/notificacoes')
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    expect(list.body.data[0].mensagem).toContain('Carlos Eduardo Souza');
+    const obsNotif = list.body.data.find(
+      (x: { origemTipo: string; origemNotaId: string; mensagem: string }) =>
+        x.origemTipo === 'COMENTARIO_NOTA' && x.origemNotaId === notaId,
+    );
+    expect(obsNotif).toBeDefined();
+    expect(obsNotif.mensagem).toContain('Carlos Eduardo Souza');
     expect(list.body.meta.naoLidas).toBeGreaterThanOrEqual(1);
 
     // Fornecedor acessa suas próprias notificações; como ele é o autor do
@@ -746,6 +751,170 @@ describe('OPME API Integration Tests', () => {
     );
     expect(novaNota).toBeDefined();
     expect(novaNota.preview).toBe('Material OPME para conferência');
+
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
+
+  it('AC-01: blocks glosa, status, conferir and observacoes on soft-deleted nota (404)', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const gestorLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'gestor.opme@redemedical.com.br', senha: 'Gestor@1234' })
+      .expect(201);
+    const gestorToken = gestorLogin.body.token as string;
+
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: String(Math.floor(100000 + Math.random() * 899999)),
+        dataEmissao: hoje,
+        valorTotal: '500.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const notaId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/excluir`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        confirmado: true,
+        motivoTipo: 'ARQUIVO_ERRADO',
+        motivoDetalhe: 'Arquivo enviado incorretamente para teste',
+      })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/glosa`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"2"')
+      .send({ analisadaComGlosa: true, valorGlosa: '50.00' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"2"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'APRAZADA', dataPrevisaoPagamento: hoje })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/conferir`)
+      .set('Authorization', `Bearer ${gestorToken}`)
+      .send({ observacao: 'Tentativa pós-exclusão' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/notas/${notaId}/observacoes`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ texto: 'Comentário em nota excluída' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/notas/${notaId}/observacoes`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(404);
+
+    await prisma.notaFiscal.delete({ where: { id: notaId } });
+  });
+
+  it('AC-02: allows reissuing nota with same numero/serie and chaveAcesso after soft delete', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const numeroNfe = String(Math.floor(100000 + Math.random() * 899999));
+    const chaveAcesso = `35261200000000000155001${numeroNfe.padStart(9, '0')}100000000001`.slice(0, 44);
+
+    const firstRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe,
+        chaveAcesso,
+        dataEmissao: hoje,
+        valorTotal: '800.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const firstId = firstRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/notas/${firstId}/excluir`)
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .send({
+        confirmado: true,
+        motivoTipo: 'DADOS_INCORRETOS',
+        motivoDetalhe: 'Correção de dados antes da conferência',
+      })
+      .expect(200);
+
+    const secondRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe,
+        chaveAcesso,
+        dataEmissao: hoje,
+        valorTotal: '850.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const secondId = secondRes.body.id as string;
+    expect(secondId).not.toBe(firstId);
+
+    await prisma.notaFiscal.deleteMany({ where: { id: { in: [firstId, secondId] } } });
+  });
+
+  it('AC-03: dashboard resumo computes real aguardandoConferenciaGestor count', async () => {
+    const hoje = todaySaoPaulo();
+    const mes = currentMonthSaoPaulo();
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/notas')
+      .set('Authorization', `Bearer ${fornecedorAToken}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        hospitalLocal: 'Rede Medical — Central',
+        tipoNota: 'VENDA_DIRETA',
+        serieNfe: '1',
+        numeroNfe: String(Math.floor(100000 + Math.random() * 899999)),
+        dataEmissao: hoje,
+        valorTotal: '900.00',
+        vencimento: hoje,
+        mesReferencia: mes,
+      })
+      .expect(201);
+    const notaId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/notas/${notaId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('If-Match', '"1"')
+      .set('Idempotency-Key', randomUUID())
+      .send({ status: 'APRAZADA', dataPrevisaoPagamento: hoje })
+      .expect(200);
+
+    const dash = await request(app.getHttpServer())
+      .get(`/api/v1/dashboard/resumo?mesReferencia=${mes}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(dash.body.aguardandoConferenciaGestor).toBeGreaterThanOrEqual(1);
 
     await prisma.notaFiscal.delete({ where: { id: notaId } });
   });

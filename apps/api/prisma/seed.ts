@@ -303,13 +303,12 @@ async function main() {
   ];
 
   for (const n of notasSeed) {
-    const existing = await prisma.notaFiscal.findUnique({
+    const existing = await prisma.notaFiscal.findFirst({
       where: {
-        fornecedorId_serieNfe_numeroNfe: {
-          fornecedorId: n.fornecedorId,
-          serieNfe: n.serieNfe,
-          numeroNfe: n.numeroNfe,
-        },
+        fornecedorId: n.fornecedorId,
+        serieNfe: n.serieNfe,
+        numeroNfe: n.numeroNfe,
+        excluidaEm: null,
       },
     });
     if (!existing) {

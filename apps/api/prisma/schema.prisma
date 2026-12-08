@@ -87,7 +87,7 @@ model NotaFiscal {
   classificacaoNota     ClassificacaoNota? @map("classificacao_nota")
   serieNfe              String          @map("serie_nfe") @db.VarChar(3)
   numeroNfe             String          @map("numero_nfe") @db.VarChar(20)
-  chaveAcesso           String?         @unique @map("chave_acesso") @db.VarChar(44)
+  chaveAcesso           String?         @map("chave_acesso") @db.VarChar(44)
   dataEmissao           DateTime        @map("data_emissao") @db.Date
   valorTotal            Decimal         @map("valor_total") @db.Decimal(12, 2)
   vencimento            DateTime        @map("vencimento") @db.Date
@@ -117,7 +117,8 @@ model NotaFiscal {
   listaObservacoes      NotaObservacao[] @relation("ObservacoesDaNota")
   notificacoes          Notificacao[]    @relation("NotificacoesDaNota")
 
-  @@unique([fornecedorId, serieNfe, numeroNfe])
+  @@index([fornecedorId, serieNfe, numeroNfe])
+  @@index([chaveAcesso])
   @@index([statusPagamento])
   @@index([mesReferencia])
   @@index([fornecedorId, statusPagamento])

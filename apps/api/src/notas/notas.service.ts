@@ -261,14 +261,14 @@ export class NotasService {
       );
     }
 
-    const duplicate = await this.prisma.notaFiscal.findUnique({
+    const duplicate = await this.prisma.notaFiscal.findFirst({
       where: {
-        fornecedorId_serieNfe_numeroNfe: {
-          fornecedorId,
-          serieNfe: input.serieNfe,
-          numeroNfe: input.numeroNfe,
-        },
+        fornecedorId,
+        serieNfe: input.serieNfe,
+        numeroNfe: input.numeroNfe,
+        excluidaEm: null,
       },
+      select: { id: true },
     });
     if (duplicate) {
       throw new AppException(
@@ -279,8 +279,9 @@ export class NotasService {
     }
 
     if (input.chaveAcesso) {
-      const dupChave = await this.prisma.notaFiscal.findUnique({
-        where: { chaveAcesso: input.chaveAcesso },
+      const dupChave = await this.prisma.notaFiscal.findFirst({
+        where: { chaveAcesso: input.chaveAcesso, excluidaEm: null },
+        select: { id: true },
       });
       if (dupChave) {
         throw new AppException(
@@ -846,7 +847,7 @@ export class NotasService {
       where: { id },
       select: { id: true, fornecedorId: true, excluidaEm: true },
     });
-    if (!nota) {
+    if (!nota || nota.excluidaEm) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
     this.assertAcessoNota(nota, actor);
@@ -869,9 +870,9 @@ export class NotasService {
   async addObservacao(id: string, input: CreateObservacaoInput, actor: AuthUser, ip: string) {
     const nota = await this.prisma.notaFiscal.findUnique({
       where: { id },
-      select: { id: true, fornecedorId: true, serieNfe: true, numeroNfe: true },
+      select: { id: true, fornecedorId: true, serieNfe: true, numeroNfe: true, excluidaEm: true },
     });
-    if (!nota) {
+    if (!nota || nota.excluidaEm) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
     this.assertAcessoNota(nota, actor);
@@ -1325,7 +1326,7 @@ export class NotasService {
     }
 
     const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
-    if (!nota) {
+    if (!nota || nota.excluidaEm) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
@@ -1360,7 +1361,7 @@ export class NotasService {
     }
 
     const updated = await this.prisma.notaFiscal.updateMany({
-      where: { id, versao: expectedVersion },
+      where: { id, versao: expectedVersion, excluidaEm: null },
       data: {
         analisadaComGlosa: input.analisadaComGlosa,
         valorGlosa,
@@ -1404,7 +1405,7 @@ export class NotasService {
     }
 
     const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
-    if (!nota) {
+    if (!nota || nota.excluidaEm) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
@@ -1445,6 +1446,7 @@ export class NotasService {
           id,
           statusPagamento: nota.statusPagamento,
           versao: expectedVersion,
+          excluidaEm: null,
         },
         data: {
           statusPagamento: input.status,
@@ -1601,7 +1603,7 @@ export class NotasService {
     }
 
     const nota = await this.prisma.notaFiscal.findUnique({ where: { id } });
-    if (!nota) {
+    if (!nota || nota.excluidaEm) {
       throw new AppException('NOT_FOUND', 'Nota fiscal não encontrada.', HttpStatus.NOT_FOUND);
     }
 
