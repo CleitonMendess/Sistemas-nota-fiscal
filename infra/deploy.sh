@@ -107,7 +107,13 @@ for svc in opme-api opme-web; do
   fi
 done
 
-http_code=$(curl -ksS -o /dev/null -w '%{http_code}' https://jpsys.duckdns.org/opmenfe/api/v1/health || echo "000")
+# O Traefik leva alguns segundos para registrar o container novo: tenta algumas vezes.
+http_code=000
+for _ in $(seq 1 15); do
+  http_code=$(curl -ksS -o /dev/null -w '%{http_code}' https://jpsys.duckdns.org/opmenfe/api/v1/health || echo "000")
+  [ "$http_code" = "200" ] && break
+  sleep 3
+done
 if [ "$http_code" != "200" ]; then
   echo "Falha na checagem HTTPS pública (status HTTP: $http_code)." >&2
   exit 1

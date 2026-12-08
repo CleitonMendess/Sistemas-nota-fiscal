@@ -1,0 +1,63 @@
+name: Deploy OPME NF-e
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'infra/**'
+      - 'docker-compose.deploy.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  workflow_dispatch:
+
+env:
+  APP_NAME: opmenfe
+  COMPOSE_FILE: docker-compose.deploy.yml
+
+concurrency:
+  group: opmenfe-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to VPS
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ vars.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Sync files to VPS (preserving .env.production)
+        run: |
+          tar \
+            --exclude='./.env' \
+            --exclude='./.env.*' \
+            --exclude='./.git' \
+            --exclude='./.github' \
+            --exclude='node_modules' \
+            --exclude='.next' \
+            --exclude='dist' \
+            --exclude='./apps/api/uploads' \
+            --exclude='./docs' \
+            --exclude='./specs' \
+            --exclude='./.specs' \
+            --exclude='./.superpowers' \
+            --exclude='*.tar.gz' \
+            --exclude='*.pdf' \
+            --exclude='*.html' \
+            --exclude='*:Zone.Identifier' \
+            -czf - . | ssh -i ~/.ssh/deploy_key "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" "mkdir -p ~/${{ env.APP_NAME }} && tar -xzf - -C ~/${{ env.APP_NAME }}"
+
+      - name: Execute infra/deploy.sh on VPS
+        run: |
+          ssh -i ~/.ssh/deploy_key "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" \
+            "cd ~/${{ env.APP_NAME }} && bash infra/deploy.sh"

@@ -89,6 +89,16 @@ services:
       traefik.http.middlewares.opmenfe-login-limit.ratelimit.period: 1m
       traefik.http.middlewares.opmenfe-login-limit.ratelimit.burst: '5'
 
+      # HTTP (:80) -> HTTPS: celulares/Safari abrem http:// quando o endereço é digitado sem esquema
+      traefik.http.routers.opmenfe-http-duckdns.rule: Host(`jpsys.duckdns.org`) && PathPrefix(`/opmenfe`)
+      traefik.http.routers.opmenfe-http-duckdns.entrypoints: web
+      traefik.http.routers.opmenfe-http-duckdns.middlewares: redirect-to-https@file
+      traefik.http.routers.opmenfe-http-duckdns.service: opme-web
+      traefik.http.routers.opmenfe-http-ip.rule: Host(`217.216.82.25`) && PathPrefix(`/opmenfe`)
+      traefik.http.routers.opmenfe-http-ip.entrypoints: web
+      traefik.http.routers.opmenfe-http-ip.middlewares: redirect-to-https@file
+      traefik.http.routers.opmenfe-http-ip.service: opme-web
+
       # Rota principal (DuckDNS)
       traefik.http.routers.opmenfe-web-duckdns.rule: Host(`jpsys.duckdns.org`) && PathPrefix(`/opmenfe`)
       traefik.http.routers.opmenfe-web-duckdns.entrypoints: websecure
