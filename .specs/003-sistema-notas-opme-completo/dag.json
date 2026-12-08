@@ -1,0 +1,76 @@
+{
+  "slug": "003-sistema-notas-opme-completo",
+  "title": "Documentação SDD Consolidada e Diagramas do Sistema OPME",
+  "stack": ["backend", "frontend", "infra", "docs"],
+  "spec_path": ".specs/003-sistema-notas-opme-completo/SPEC.md",
+  "test_commands": [
+    "pnpm test",
+    "python3 ~/.agents/skills/spec-driven-development/scripts/sdd_gate.py .specs/003-sistema-notas-opme-completo"
+  ],
+  "tasks": [
+    {
+      "id": "T-DOC-01",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Validar cobertura dos critérios de aceite AC-01, AC-02 e AC-03 nos testes existentes",
+      "depends_on": [],
+      "owned_files": [
+        "apps/api/test/api.integration.spec.ts",
+        "apps/api/test/crypto.spec.ts",
+        "apps/api/test/danfe-parser.spec.ts",
+        "apps/web/test/reports.spec.ts",
+        "packages/shared/src/shared.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03"]
+    },
+    {
+      "id": "T-DOC-02",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Documentar modelo de dados atualizado e contratos da API REST em docs/",
+      "depends_on": ["T-DOC-01"],
+      "owned_files": [
+        "docs/04-modelo-dados.md",
+        "docs/05-contrato-api.md",
+        "docs/10-arquitetura-e-diagramas.md"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02"]
+    },
+    {
+      "id": "T-DOC-03",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Atualizar fluxos de UX, relatórios e README principal com diagramas atuais",
+      "depends_on": ["T-DOC-01"],
+      "owned_files": [
+        "docs/03-fluxos-e-ux.md",
+        "docs/README.md",
+        "README.md"
+      ],
+      "acceptance_refs": ["AC-01", "AC-03"]
+    },
+    {
+      "id": "T-DOC-04",
+      "agent": "04-sec-lgpd-auditor",
+      "phase": "audit",
+      "summary": "Auditar documentação de segurança, criptografia PHI AES-256-GCM e LGPD",
+      "depends_on": ["T-DOC-02", "T-DOC-03"],
+      "owned_files": [
+        "docs/06-seguranca-lgpd.md"
+      ],
+      "acceptance_refs": ["AC-02", "AC-03"]
+    },
+    {
+      "id": "T-DOC-05",
+      "agent": "06-devops-vps-git",
+      "phase": "ops",
+      "summary": "Validar aderência da documentação de infraestrutura Docker/Traefik",
+      "depends_on": ["T-DOC-04"],
+      "owned_files": [
+        "docker-compose.deploy.yml",
+        "infra/deploy.sh"
+      ],
+      "acceptance_refs": ["AC-01"]
+    }
+  ]
+}

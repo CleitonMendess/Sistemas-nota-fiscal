@@ -18,17 +18,21 @@
 | 07 | [Plano de Testes](07-plano-testes.md) | Casos de teste (CT), cobertura, CI | QA + Dev | ✅ Aprovado |
 | 08 | [Riscos e Roadmap](08-riscos-roadmap.md) | Matriz de riscos, marcos de entrega, métricas | Gestão | ✅ Aprovado |
 | 09 | [Decisões Arquiteturais (ADRs)](09-adrs.md) | Registro das decisões técnicas e por quê | Dev | ✅ Aprovado |
+| 10 | [Arquitetura e Diagramas (SDD)](10-arquitetura-e-diagramas.md) | Diagramas C4/Containers, ER, Máquina de Estados, Sequência e Pipeline SDD | Todos | ✅ Atualizado |
 
-## Documentação SDD (specs/)
+## Documentação SDD (`.specs/` e `specs/`)
 
-O processo de **Spec-Driven Development** vive em `specs/`:
+O processo de **Spec-Driven Development** com validação determinística (`sdd_gate.py`) vive em `.specs/`:
 
 | Arquivo | Papel |
 |---------|-------|
+| [`.specs/004-auditoria-regras-soft-delete/SPEC.md`](../.specs/004-auditoria-regras-soft-delete/SPEC.md) | **Spec de correção (`IMPLEMENTED`)** — soft delete guards, índices parciais, dashboard e rate limiter |
+| [`.specs/004-auditoria-regras-soft-delete/dag.json`](../.specs/004-auditoria-regras-soft-delete/dag.json) | DAG da correção (`T-COR-01` a `T-COR-04`) |
+| [`.specs/003-sistema-notas-opme-completo/SPEC.md`](../.specs/003-sistema-notas-opme-completo/SPEC.md) | **Especificação consolidada atual** do sistema completo (modelos, contratos, RBAC, LGPD, edge cases, Gherkin) |
+| [`.specs/003-sistema-notas-opme-completo/dag.json`](../.specs/003-sistema-notas-opme-completo/dag.json) | Grafo de tarefas (DAG) com propriedade disjunta de arquivos |
+| [`.specs/001-gestao-notas-opme/SPEC.md`](../.specs/001-gestao-notas-opme/SPEC.md) | Spec histórica da Fase 1 |
+| [`.specs/002-glosa-material-relatorio/SPEC.md`](../.specs/002-glosa-material-relatorio/SPEC.md) | Spec da feature de glosa de material e relatórios |
 | [`specs/constitution.md`](../specs/constitution.md) | Princípios obrigatórios que governam tudo |
-| [`specs/001-gestao-notas-opme/spec.md`](../specs/001-gestao-notas-opme/spec.md) | Especificação funcional da Fase 1 (histórias + critérios de aceite) |
-| [`specs/001-gestao-notas-opme/plan.md`](../specs/001-gestao-notas-opme/plan.md) | Plano técnico (stack, arquitetura, schema, contrato) |
-| [`specs/001-gestao-notas-opme/tasks.md`](../specs/001-gestao-notas-opme/tasks.md) | Backlog de tarefas em fases (T-xxx) |
 
 ## Convenções de identificadores
 

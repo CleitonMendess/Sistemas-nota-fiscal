@@ -1,0 +1,60 @@
+{
+  "slug": "004-auditoria-regras-soft-delete",
+  "title": "Correção de Integridade Soft Delete, Índices Parciais e Métricas",
+  "stack": ["backend"],
+  "spec_path": ".specs/004-auditoria-regras-soft-delete/SPEC.md",
+  "test_commands": [
+    "pnpm test",
+    "python3 ~/.agents/skills/spec-driven-development/scripts/sdd_gate.py .specs/004-auditoria-regras-soft-delete"
+  ],
+  "tasks": [
+    {
+      "id": "T-COR-01",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Escrever testes de regressão TDD-Red para soft delete, reemissão, dashboard e rate limiter",
+      "depends_on": [],
+      "owned_files": [
+        "apps/api/test/api.integration.spec.ts",
+        "apps/api/test/rate-limiter.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T-COR-02",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Aplicar guards de excluidaEm, índices únicos parciais, contagem no dashboard e expurgo no rate limiter",
+      "depends_on": ["T-COR-01"],
+      "owned_files": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/prisma/migrations/20261208000000_partial_unique_soft_delete/migration.sql",
+        "apps/api/src/notas/notas.service.ts",
+        "apps/api/src/dashboard/dashboard.service.ts",
+        "apps/api/src/auth/login-rate-limiter.service.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T-COR-03",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Executar pnpm test e validar todos os cenários AC-01 a AC-04 em GREEN",
+      "depends_on": ["T-COR-02"],
+      "owned_files": [
+        "apps/api/test/api.integration.spec.ts",
+        "apps/api/test/rate-limiter.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T-COR-04",
+      "agent": "04-sec-lgpd-auditor",
+      "phase": "audit",
+      "summary": "Executar lgpd_sec_scan.py e auditar diff de segurança anti-IDOR e DoS",
+      "depends_on": ["T-COR-03"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-04"]
+    }
+  ]
+}

@@ -58,8 +58,9 @@ Este sistema centraliza o processo:
 
 ## 📚 Documentação (ler antes de desenvolver)
 
-- **SDD (Spec-Driven Development):** [`specs/README.md`](specs/README.md) — Constituição · Especificação 001 · Plano técnico · Tarefas
-- **Documentação completa:** [`docs/README.md`](docs/README.md) — Visão do produto · Requisitos · Fluxos e UX · Modelo de dados · Contrato da API · Segurança e LGPD · Plano de testes · Riscos e roadmap · ADRs
+- **SDD (Spec-Driven Development — Fonte Normativa):** [`.specs/003-sistema-notas-opme-completo/SPEC.md`](.specs/003-sistema-notas-opme-completo/SPEC.md) e [`dag.json`](.specs/003-sistema-notas-opme-completo/dag.json)
+- **Diagramas de Arquitetura e Fluxos (Mermaid):** [`docs/10-arquitetura-e-diagramas.md`](docs/10-arquitetura-e-diagramas.md)
+- **Documentação completa:** [`docs/README.md`](docs/README.md) — Visão do produto · Requisitos · Fluxos e UX · Modelo de dados · Contrato da API · Segurança e LGPD · Plano de testes · Riscos e roadmap · ADRs · Diagramas SDD
 
 ---
 
@@ -134,7 +135,7 @@ flowchart TB
     end
 
     DB[(PostgreSQL)]
-    FS[(Storage de arquivos<br/>XML/PDF - futuro)]
+    FS[(Storage de PDFs DANFE<br/>opme_uploads_data)]
 
     U1 --> UI
     U2 --> UI
@@ -155,12 +156,19 @@ flowchart TB
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDENTE: Fornecedor emite a nota
-    PENDENTE --> APROVADA: Admin aprova
-    PENDENTE --> REJEITADA: Admin rejeita
-    APROVADA --> PAGA: Admin registra pagamento
-    REJEITADA --> [*]
-    PAGA --> [*]
+    [*] --> PENDENTE: Fornecedor/Admin emite a nota
+    PENDENTE --> APRAZADA: Admin apraza pagamento
+    PENDENTE --> EM_ANALISE_GLOSA: Admin envia p/ análise de glosa
+    PENDENTE --> REJEITADA: Admin rejeita (com motivo)
+    APRAZADA --> APRAZADA: Admin reapraza
+    APRAZADA --> EM_ANALISE_GLOSA: Admin envia p/ análise de glosa
+    APRAZADA --> PAGA: Admin liquida (PAGA)
+    APRAZADA --> REJEITADA: Admin rejeita
+    EM_ANALISE_GLOSA --> APRAZADA: Admin apraza após análise
+    EM_ANALISE_GLOSA --> PAGA: Admin liquida (PAGA)
+    EM_ANALISE_GLOSA --> REJEITADA: Admin rejeita
+    REJEITADA --> PENDENTE: Reenvio atômico com correção
+    PAGA --> [*]: Imutável (conferência Gestor OPME permitida)
 ```
 
 ### Autenticação
