@@ -8,6 +8,8 @@
     background-color: #111214;
     color: #e6e7ea;
     color-scheme: dark;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
   }
 
   * {
@@ -63,6 +65,15 @@
   select:hover:not(:disabled):not(:focus),
   textarea:hover:not(:disabled):not(:focus) {
     border-color: #3a3d45;
+  }
+
+  /* Evita zoom automático no iOS Safari ao focar campos < 16px */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
   }
 }
 

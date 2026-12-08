@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildNotasReportHtml,
   buildNotasXlsxRows,
   buildReportFiltersSummary,
   computeNotasReportTotals,
+  openNotasReportPdf,
   type ReportNotaItem,
 } from '../src/lib/reports';
 
@@ -121,5 +122,49 @@ describe('relatório do fornecedor (sem glosa)', () => {
     expect(html).not.toContain('Total Final');
     expect(html).not.toMatch(/<th class="num">Glosa<\/th>/);
     expect(html).toContain('Valor da Nota');
+  });
+
+  it('AC-01: usa fallback via iframe oculto quando Safari bloqueia window.open', () => {
+    const printMock = vi.fn();
+    const docMock = {
+      open: vi.fn(),
+      write: vi.fn(),
+      close: vi.fn(),
+    };
+    const fakeIframe = {
+      style: {} as Record<string, string>,
+      setAttribute: vi.fn(),
+      contentWindow: {
+        document: docMock,
+        focus: vi.fn(),
+        print: printMock,
+      },
+      remove: vi.fn(),
+    };
+    const alertMock = vi.fn();
+
+    vi.stubGlobal('window', {
+      open: vi.fn().mockReturnValue(null),
+      alert: alertMock,
+      setTimeout: globalThis.setTimeout,
+    });
+    vi.stubGlobal('alert', alertMock);
+    vi.stubGlobal('document', {
+      createElement: vi.fn().mockReturnValue(fakeIframe),
+      body: {
+        appendChild: vi.fn(),
+      },
+    });
+
+    try {
+      const sample = nota({ paciente: 'MARIA DAS DORES', analisadaComGlosa: true, valorGlosa: '100.00' });
+      openNotasReportPdf([sample], 'Mês: 2026-12');
+      expect(alertMock).not.toHaveBeenCalled();
+      expect(docMock.write).toHaveBeenCalledTimes(1);
+      expect(docMock.write.mock.calls[0][0]).not.toContain('MARIA DAS DORES');
+      expect(printMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

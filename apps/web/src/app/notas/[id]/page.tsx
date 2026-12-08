@@ -1145,7 +1145,7 @@ export default function NotaDetailPage() {
                 `Nota selecionada para pagamento em ${formatDateBr(dataPrevisao)}.`,
               );
             }}
-            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
           >
             <h3 className="text-base font-semibold text-[#F3F4F6]">Aprazar para Pagamento</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
@@ -1196,7 +1196,7 @@ export default function NotaDetailPage() {
                 'Nota marcada como Em Análise.',
               );
             }}
-            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
           >
             <h3 className="text-base font-semibold text-[#F3F4F6]">Marcar como Em Análise</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
@@ -1234,7 +1234,7 @@ export default function NotaDetailPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleSaveGlosa}
-            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
           >
             <h3 className="text-base font-semibold text-[#F3F4F6]">Glosa do Material</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
@@ -1320,7 +1320,7 @@ export default function NotaDetailPage() {
                 'Nota rejeitada e fornecedor sinalizado.',
               );
             }}
-            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
           >
             <h3 className="text-base font-semibold text-[#F3F4F6]">Rejeitar Nota Fiscal</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
@@ -1365,7 +1365,7 @@ export default function NotaDetailPage() {
                 'Liquidação registrada. Nota agora é imutável.',
               );
             }}
-            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
           >
             <h3 className="text-base font-semibold text-[#F3F4F6]">Registrar Liquidação</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">
@@ -1410,7 +1410,7 @@ export default function NotaDetailPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleConferirGestor}
-            className="w-full max-w-md rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#2A2C32] bg-[#18191B] p-6"
           >
             <h3 className="flex items-center gap-2 text-base font-semibold text-[#F3F4F6]">
               <ShieldCheck className="h-4 w-4 text-[#5EA89E]" />
@@ -1595,7 +1595,7 @@ export default function NotaDetailPage() {
                 setBusy(false);
               }
             }}
-            className="w-full max-w-md rounded-xl border border-rose-900/50 bg-[#18191B] p-6"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-rose-900/50 bg-[#18191B] p-6"
           >
             <h3 className="text-base font-semibold text-[#F3F4F6]">Excluir Nota Fiscal</h3>
             <p className="mt-1 text-xs text-[#9CA1AA]">

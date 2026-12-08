@@ -376,7 +376,7 @@ export default function HomeDashboardPage() {
   return (
     <AppShell requiredRole="ADMIN">
       {/* Cabeçalho */}
-      <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <h1 className="text-xl font-semibold tracking-tight text-[#18181B] dark:text-[#F1F2F4]">
             Home
@@ -726,7 +726,7 @@ export default function HomeDashboardPage() {
       {/* Modal Personalizar Colunas */}
       {showColModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-xl border border-[#E2E2DD] bg-white p-5 shadow-xl dark:border-[#2A2C30] dark:bg-[#18191B]">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#E2E2DD] bg-white p-5 shadow-xl dark:border-[#2A2C30] dark:bg-[#18191B]">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-base font-semibold text-slate-900 dark:text-[#F1F2F4]">
                 Personalizar Colunas da Home

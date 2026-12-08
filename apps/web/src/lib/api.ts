@@ -238,6 +238,12 @@ export async function apiUploadPdf<T>(
 }
 
 export async function openNotaPdf(notaId: string): Promise<void> {
+  // Abre a aba de forma síncrona no gesto do usuário para evitar bloqueio de pop-up no Safari/iOS
+  const previewWin = typeof window !== 'undefined' ? window.open('', '_blank') : null;
+  if (previewWin) {
+    previewWin.opener = null;
+  }
+
   const exec = () =>
     fetch(`${API_URL}/notas/${notaId}/pdf`, {
       method: 'GET',
@@ -245,16 +251,33 @@ export async function openNotaPdf(notaId: string): Promise<void> {
       headers: accessTokenMemory ? { Authorization: `Bearer ${accessTokenMemory}` } : {},
     });
 
-  let res = await exec();
-  if (res.status === 401) {
-    const refreshed = await refreshSession();
-    if (refreshed) res = await exec();
+  let res: Response;
+  try {
+    res = await exec();
+    if (res.status === 401) {
+      const refreshed = await refreshSession();
+      if (refreshed) res = await exec();
+    }
+    if (!res.ok) {
+      throw new Error('Não foi possível abrir o PDF anexado.');
+    }
+  } catch (err) {
+    previewWin?.close();
+    throw err;
   }
-  if (!res.ok) {
-    throw new Error('Não foi possível abrir o PDF anexado.');
-  }
+
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
-  window.open(url, '_blank', 'noopener,noreferrer');
+  if (previewWin && !previewWin.closed) {
+    previewWin.location.href = url;
+  } else if (typeof document !== 'undefined') {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nota-${notaId}.pdf`;
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

@@ -376,11 +376,34 @@ export function openNotasReportPdf(
   const html = buildNotasReportHtml(notas, filtersSummary, options);
 
   const win = window.open('', '_blank');
-  if (!win) {
-    alert('Permita pop-ups no navegador para abrir o relatório.');
+  if (win) {
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
     return;
   }
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
+
+  // Fallback para Safari/iOS quando pop-up é bloqueado: imprime via iframe oculto
+  if (typeof document !== 'undefined') {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const frameWin = iframe.contentWindow;
+    if (frameWin) {
+      frameWin.document.open();
+      frameWin.document.write(html);
+      frameWin.document.close();
+      frameWin.focus();
+      frameWin.print();
+      setTimeout(() => iframe.remove(), 2_000);
+      return;
+    }
+    iframe.remove();
+  }
 }

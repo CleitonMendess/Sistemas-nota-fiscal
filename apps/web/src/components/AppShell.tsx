@@ -10,10 +10,12 @@ import {
   FileText,
   Home,
   LogOut,
+  Menu,
   MessageSquareText,
   PlusCircle,
   Settings,
   ShieldAlert,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { apiFetch, apiFetchCached, invalidateApiCache } from '@/lib/api';
@@ -88,7 +90,7 @@ function NotificationBell({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
           <div
-            className={`animate-enter absolute z-50 w-80 overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-2xl shadow-black/60 ${
+            className={`animate-enter absolute z-50 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-2xl shadow-black/60 ${
               dropdownClassName ?? 'right-0 top-9'
             }`}
           >
@@ -186,6 +188,20 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
 
   const [notificacoes, setNotificacoes] = useState<NotificacaoItem[]>([]);
   const [naoLidas, setNaoLidas] = useState(0);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -229,7 +245,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#111214]">
+      <div className="flex min-h-dvh items-center justify-center bg-[#111214]">
         <div className="text-sm text-[#7C818B]">Carregando sessão...</div>
       </div>
     );
@@ -252,7 +268,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
   const forbidden = requiredRole && user.perfil !== requiredRole;
 
   return (
-    <div className="flex min-h-screen bg-[#111214] text-[#E6E7EA]">
+    <div className="flex min-h-dvh bg-[#111214] text-[#E6E7EA]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-[#2A6F68] focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-white"
@@ -348,38 +364,102 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
         </div>
       </aside>
 
-      <div className="flex flex-1 flex-col">
-        <header className="flex h-14 items-center justify-between border-b border-[#25272B] bg-[#161719] px-4 lg:hidden print:hidden">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between border-b border-[#25272B] bg-[#161719]/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md lg:hidden print:hidden">
           <Link href={user.perfil === 'ADMIN' ? '/dashboard' : '/notas'} className="flex items-center">
             <LogoWordmark className="h-7 w-auto" />
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
             <NotificationBell
               notificacoes={notificacoes}
               naoLidas={naoLidas}
               onCarregar={carregarNotificacoes}
               onMarcarLida={marcarLida}
-              buttonClassName="relative rounded-lg p-1 text-[#C9CCD1] hover:bg-[#23252A]"
-              dropdownClassName="right-0 top-8"
+              buttonClassName="relative flex h-11 w-11 items-center justify-center rounded-lg text-[#C9CCD1] hover:bg-[#23252A]"
+              dropdownClassName="right-0 top-12"
             />
-            {user.perfil === 'ADMIN' && (
-              <Link href="/dashboard" className="text-xs font-medium text-[#C9CCD1]">
-                Home
-              </Link>
-            )}
-            <Link href="/notas" className="text-xs font-medium text-[#C9CCD1]">
-              Notas
-            </Link>
-            <Link href="/perfil" className="text-xs font-medium text-[#C9CCD1]">
-              Perfil
-            </Link>
-            <button onClick={handleLogout} className="text-xs font-medium text-rose-400">
-              Sair
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+              aria-expanded={mobileMenuOpen}
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#C9CCD1] hover:bg-[#23252A]"
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 sm:px-6 lg:px-6 print:p-0">
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden print:hidden" role="dialog" aria-modal="true" aria-label="Menu de navegação">
+            <div
+              className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <nav className="animate-enter relative z-50 ml-auto flex h-full w-72 max-w-[85vw] flex-col border-l border-[#25272B] bg-[#161719] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] shadow-2xl">
+              <div className="mb-4 flex items-center justify-between border-b border-[#25272B] pb-3">
+                <span className="text-sm font-semibold text-[#F1F2F4]">Menu</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Fechar menu"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA1AA] hover:bg-[#23252A] hover:text-[#E6E7EA]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="flex-1 space-y-1 overflow-y-auto">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    pathname === item.href ||
+                    (item.href !== '/notas' && pathname.startsWith(`${item.href}/`));
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                        active
+                          ? 'bg-[#23252A] font-semibold text-[#F1F2F4]'
+                          : 'text-[#9CA1AA] hover:bg-[#1E2024] hover:text-[#E6E7EA]'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      {item.label}
+                    </Link>
+                  );
+                })}
+                <Link
+                  href="/perfil"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                    pathname === '/perfil'
+                      ? 'bg-[#23252A] font-semibold text-[#F1F2F4]'
+                      : 'text-[#9CA1AA] hover:bg-[#1E2024] hover:text-[#E6E7EA]'
+                  }`}
+                >
+                  <Settings className="h-4 w-4 shrink-0" />
+                  {user.perfil === 'ADMIN' ? 'Perfil & Usuários' : 'Perfil'}
+                </Link>
+              </div>
+              <div className="border-t border-[#25272B] pt-3">
+                <div className="mb-2 truncate text-xs text-[#9CA1AA]">{user.nome}</div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#2A2C30] bg-[#131416] px-3 py-2 text-sm font-medium text-rose-400 hover:bg-[#23252A]"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sair
+                </button>
+              </div>
+            </nav>
+          </div>
+        )}
+
+        <main id="main-content" className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 lg:px-6 print:p-0">
           {forbidden ? (
             <div className="mx-auto mt-16 max-w-md rounded-xl border border-[#2A2C30] bg-[#18191B] p-8 text-center">
               <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-rose-400" />
