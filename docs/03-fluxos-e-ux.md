@@ -21,6 +21,11 @@ PÚBLICO
    /perfil
 ```
 
+- **Responsividade Mobile, Notebook e Safari/iOS:**
+  - `AppShell` com `min-w-0`, `min-h-dvh`, safe-area insets (`viewport-fit=cover`) e drawer lateral completo em telas `< lg` (alvos touch `>= 44x44px`, fechamento via `Escape`).
+  - Inputs com `font-size: 16px` em `< 768px` para evitar auto-zoom no iOS Safari e `overflow-x: clip` global.
+  - Abertura de PDF (`openNotaPdf`) com pré-abertura síncrona de aba no gesto do usuário (fallback `<a download>`) e impressão de relatórios (`openNotasReportPdf`) com fallback via `<iframe>` oculto quando o Safari bloqueia pop-ups.
+  - Modais com `max-h-[90dvh] overflow-y-auto` para telas de notebook compactas e celulares.
 - **Notificações no `AppShell`:** Sino de notificações com polling/atualização de não lidas (`GET /notificacoes/nao-lidas`) e deep-link direto para `/notas/[id]`.
 - **Preferências de Tabela (`ADMIN`):** Ordem e visibilidade de colunas, ordenação padrão e avatar persistidos via `PATCH /auth/preferencias`.
 

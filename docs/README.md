@@ -26,6 +26,7 @@ O processo de **Spec-Driven Development** com validação determinística (`sdd_
 
 | Arquivo | Papel |
 |---------|-------|
+| [`.specs/005-frontend-mobile-safari-audit/SPEC.md`](../.specs/005-frontend-mobile-safari-audit/SPEC.md) | **Spec frontend (`IMPLEMENTED`)** — responsividade mobile/notebook, drawer, Safari/iOS PDF e relatórios |
 | [`.specs/004-auditoria-regras-soft-delete/SPEC.md`](../.specs/004-auditoria-regras-soft-delete/SPEC.md) | **Spec de correção (`IMPLEMENTED`)** — soft delete guards, índices parciais, dashboard e rate limiter |
 | [`.specs/004-auditoria-regras-soft-delete/dag.json`](../.specs/004-auditoria-regras-soft-delete/dag.json) | DAG da correção (`T-COR-01` a `T-COR-04`) |
 | [`.specs/003-sistema-notas-opme-completo/SPEC.md`](../.specs/003-sistema-notas-opme-completo/SPEC.md) | **Especificação consolidada atual** do sistema completo (modelos, contratos, RBAC, LGPD, edge cases, Gherkin) |
