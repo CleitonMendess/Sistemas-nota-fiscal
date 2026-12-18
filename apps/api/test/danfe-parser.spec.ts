@@ -178,4 +178,23 @@ Marca: COVIDIEN;Cod Anvisa 10349000502;
     expect(wrappedLine.cirurgiao).toBe('CARLOS EDUARDO MENDES');
     expect(wrappedLine.convenio).toBe('54-SERVIR SAUDE');
   });
+
+  it('does not leak patient or bank info from Dados Adicionais into item descriptions', () => {
+    const parser = new DanfePdfParserService();
+    const items = parser.extractItemsFromText(`
+JOSE AFONSO DE ALMEIDA Paciente: 1860014566008-LOURENCIO ROCHA DOS SANTOS BB Ag.: 1840-6 C/C.100220-1 Bradesco Ag.1840-6 C/C.090050-8 Santander Ag.1840-6 C/C.013006341-8 LOCAL DA E
+901890990005102UND1,00005.378,40005.378,40
+0123056 - GEISTLICH BIO GIDE 25X25MM 308026
+902110201406917UN2,00008.712,000017.424,00
+    `);
+
+    expect(items).toHaveLength(2);
+    expect(items[0].descricao).toBe('Item OPME');
+    expect(items[0].descricao).not.toMatch(/Paciente|LOURENCIO|Bradesco|Santander/i);
+    expect(items[1]).toMatchObject({
+      codigo: '0123056',
+      descricao: 'GEISTLICH BIO GIDE 25X25MM 308026',
+      quantidade: 2,
+    });
+  });
 });

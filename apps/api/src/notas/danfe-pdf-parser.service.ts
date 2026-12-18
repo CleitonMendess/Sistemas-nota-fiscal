@@ -754,7 +754,9 @@ export class DanfePdfParserService {
     const fiscalRe =
       /^(\d{8})\s*(\d{3,4})\s*(\d{4})\s*([A-Z]{2,4})\s*(\d[\d.]*,\d{1,4})\s*(\d[\d.]*,\d{2,4})\s*(\d[\d.]*,\d{2})/;
     const headerNoiseRe =
-      /^(?:FOLHA\s+\d|RECEBEMOS\s+DE|DADOS\s+(?:DO\s+PRODUTO|ADICIONAIS)|C[ÓO]DIGO\s*DESCRI|Pedido\s*:|ENTREGA\s*:|;REDUCAO|RCTE\/GO|Procedimento\s+autorizado|Ajuste\s+SINIEF|ISENCAO\s+DE\s+ICMS|INFORMA[ÇC][ÕO]ES\s+COMPLEMENTARES|C[ÁA]LCULO\s+DO\s+ISSQN|Pa[íi]s\s*:\s*Brasil|Municipio\s*:)/i;
+      /^(?:FOLHA\s+\d|RECEBEMOS\s+DE|DADOS\s+(?:DO\s+PRODUTO|ADICIONAIS)|C[ÓO]DIGO\s*DESCRI|Pedido\s*:|ENTREGA\s*:|;REDUCAO|RCTE\/GO|Procedimento\s+autorizado|Ajuste\s+SINIEF|ISENCAO\s+DE\s+ICMS|INFORMA[ÇC][ÕO]ES\s+COMPLEMENTARES|C[ÁA]LCULO\s+DO\s+(?:ISSQN|IMPOSTO)|TRANSPORTADOR\s*\/\s*VOLUMES|RESERVADO\s+AO\s+FISCO|Pa[íi]s\s*:\s*Brasil|Municipio\s*:)/i;
+    const clinicalOrBankNoiseRe =
+      /(?:\b(?:Paciente|Benefici[áa]rio|Conv[êe]nio|M[ée]dico|Cirurgi[ãa]o|Atendimento|Autoriza[çc][ãa]o)\s*[:\-]|(?:\b(?:BB|Bradesco|Santander|Ita[uú]|Caixa|Sicoob|Sicredi)\b.*\b(?:Ag\.?|C\s*\/\s*C)\b)|\bAg\.?\s*:?\s*\d{3,}|\bC\s*\/\s*C\.?\s*\d{3,}|\bLOCAL\s+D[AE]\s+(?:CIRURGIA|ENTREGA|E\b))/i;
 
     for (let i = 0; i < lines.length; i += 1) {
       const m = lines[i].match(fiscalRe);
@@ -771,7 +773,7 @@ export class DanfePdfParserService {
         const prev = lines[j];
         if (!prev) break;
         if (fiscalRe.test(prev)) break;
-        if (headerNoiseRe.test(prev)) break;
+        if (headerNoiseRe.test(prev) || clinicalOrBankNoiseRe.test(prev)) break;
         contextLines.unshift(prev);
       }
 
@@ -877,9 +879,18 @@ export class DanfePdfParserService {
     try {
       const absPath = this.getPdfAbsolutePath(safeKey);
       const buf = await fs.readFile(absPath);
-      const items = this.isXmlFile(buf, safeKey)
+      let items = this.isXmlFile(buf, safeKey)
         ? this.parseXml(buf.toString('utf8')).items
         : this.extractItemsFromText(await this.extractPdfTextWithLayout(buf));
+      if (!this.isXmlFile(buf, safeKey) && (items.length === 0 || items.some((it) => it.descricao === 'Item OPME'))) {
+        const visualText = await this.extractPdfTextWithLayoutOnly(buf);
+        if (visualText.trim().length > 0) {
+          const visualItems = this.extractItemsFromText(visualText);
+          if (visualItems.length >= items.length && !visualItems.some((it) => it.descricao === 'Item OPME')) {
+            items = visualItems;
+          }
+        }
+      }
       if (this.itemsCache.size >= 200) {
         const oldestKey = this.itemsCache.keys().next().value;
         if (oldestKey) this.itemsCache.delete(oldestKey);
