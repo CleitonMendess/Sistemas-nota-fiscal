@@ -237,6 +237,81 @@ export async function apiUploadPdf<T>(
   return parsed as T;
 }
 
+export type BatchImportItemStatus = 'IMPORTADA' | 'DUPLICADA' | 'ERRO';
+
+export interface BatchImportItemResult {
+  arquivo: string;
+  status: BatchImportItemStatus;
+  notaId?: string;
+  numeroNfe?: string;
+  serieNfe?: string;
+  valorTotal?: string;
+  mensagem: string;
+}
+
+export interface BatchImportResponse {
+  total: number;
+  importadas: number;
+  duplicadas: number;
+  erros: number;
+  resultados: BatchImportItemResult[];
+}
+
+export async function apiUploadBatchPdf(
+  files: File[],
+  options?: {
+    fornecedorId?: string;
+    classificacaoNota?: 'REPASSE' | 'VENDA';
+    idempotencyKey?: string;
+  },
+): Promise<BatchImportResponse> {
+  const exec = () => {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+    if (options?.fornecedorId) {
+      formData.append('fornecedorId', options.fornecedorId);
+    }
+    if (options?.classificacaoNota) {
+      formData.append('classificacaoNota', options.classificacaoNota);
+    }
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (accessTokenMemory) {
+      headers['Authorization'] = `Bearer ${accessTokenMemory}`;
+    }
+    if (options?.idempotencyKey) {
+      headers['Idempotency-Key'] = options.idempotencyKey;
+    }
+    return fetch(`${API_URL}/notas/importar-lote`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: formData,
+    });
+  };
+
+  let res = await exec();
+  if (res.status === 401) {
+    const refreshed = await refreshSession();
+    if (refreshed) res = await exec();
+  }
+
+  const text = await res.text();
+  const parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      String(parsed.code || 'HTTP_ERROR'),
+      String(parsed.message || 'Erro ao importar lote de notas fiscais.'),
+      Array.isArray(parsed.fields) ? (parsed.fields as ApiFieldError[]) : [],
+    );
+  }
+  return parsed as unknown as BatchImportResponse;
+}
+
 export async function openNotaPdf(notaId: string): Promise<void> {
   // Abre a aba de forma síncrona no gesto do usuário para evitar bloqueio de pop-up no Safari/iOS
   const previewWin = typeof window !== 'undefined' ? window.open('', '_blank') : null;

@@ -1,0 +1,98 @@
+{
+  "slug": "006-importacao-lote-notas",
+  "title": "Importação de Notas Fiscais em Lote (Multi-Arquivo PDF/XML)",
+  "stack": ["backend", "frontend"],
+  "spec_path": ".specs/006-importacao-lote-notas/SPEC.md",
+  "test_commands": [
+    "cd apps/api && ./node_modules/.bin/vitest run test/notas-batch.spec.ts test/danfe-parser.spec.ts",
+    "cd apps/api && ./node_modules/.bin/nest build",
+    "cd apps/web && ./node_modules/.bin/tsc --noEmit"
+  ],
+  "tasks": [
+    {
+      "id": "T1_TDD_RED_API",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Criar suíte de testes TDD (RED) para o endpoint POST /notas/importar-lote cobrindo AC-01 a AC-04",
+      "depends_on": [],
+      "owned_files": [
+        "apps/api/test/notas-batch.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T2_TDD_RED_WEB",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Criar teste TDD (RED) para seleção múltipla e fila de envio em lote no frontend",
+      "depends_on": [],
+      "owned_files": [
+        "apps/web/test/batch-upload.spec.tsx"
+      ],
+      "acceptance_refs": ["AC-05"]
+    },
+    {
+      "id": "T3_BACKEND_BATCH",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar endpoint POST /notas/importar-lote com concorrência limitada, isolamento de erros e idempotência",
+      "depends_on": ["T1_TDD_RED_API"],
+      "owned_files": [
+        "apps/api/src/notas/notas.controller.ts",
+        "apps/api/src/notas/notas.service.ts",
+        "apps/api/src/notas/dto/import-batch.dto.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T4_FRONTEND_API_CLIENT",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Adicionar método tipado apiUploadBatchPdf e tipos BatchImportResponse em apps/web/src/lib/api.ts",
+      "depends_on": ["T2_TDD_RED_WEB"],
+      "owned_files": [
+        "apps/web/src/lib/api.ts"
+      ],
+      "acceptance_refs": ["AC-05"]
+    },
+    {
+      "id": "T5_FRONTEND_BATCH_UI",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Criar componente BatchUploadPanel e integrar seleção múltipla direta na área de upload de /notas/nova (sem seletor de modo)",
+      "depends_on": ["T4_FRONTEND_API_CLIENT", "T3_BACKEND_BATCH"],
+      "owned_files": [
+        "apps/web/src/components/notas/BatchUploadPanel.tsx",
+        "apps/web/src/app/notas/nova/page.tsx"
+      ],
+      "acceptance_refs": ["AC-05"]
+    },
+    {
+      "id": "T6_TDD_GREEN_VERIFY",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Executar testes unitários, typecheck e build completo (API + Web) validando todos os ACs",
+      "depends_on": ["T3_BACKEND_BATCH", "T5_FRONTEND_BATCH_UI"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05"]
+    },
+    {
+      "id": "T7_SEC_LGPD_AUDIT",
+      "agent": "04-sec-lgpd-auditor",
+      "phase": "audit",
+      "summary": "Auditar limites de upload, sanitização de nomes, anti-BOLA e ausência de PII em respostas/logs de lote",
+      "depends_on": ["T6_TDD_GREEN_VERIFY"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T8_DEPLOY_VPS",
+      "agent": "06-devops-vps-git",
+      "phase": "ops",
+      "summary": "Empacotar commits atômicos e publicar na VPS validando healthchecks",
+      "depends_on": ["T7_SEC_LGPD_AUDIT"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-05"]
+    }
+  ]
+}

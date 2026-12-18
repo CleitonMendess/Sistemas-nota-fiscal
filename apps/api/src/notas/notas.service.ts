@@ -27,6 +27,14 @@ import { AppException } from '../common/errors/app.exception';
 import { IdempotencyService } from '../common/idempotency/idempotency.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DanfePdfParserService } from './danfe-pdf-parser.service';
+import {
+  BATCH_MAX_CONCURRENCY,
+  BATCH_MAX_FILES,
+  BATCH_MAX_TOTAL_BYTES,
+  BatchImportItemResult,
+  BatchImportResponse,
+} from './dto/import-batch.dto';
+import * as path from 'path';
 
 function toIsoDate(d: Date | null | undefined): string | null {
   if (!d) return null;
@@ -64,7 +72,11 @@ export class NotasService {
 
   async importPdf(
     file: { buffer: Buffer; originalname: string; size: number },
-    options: { autoImport: boolean; fornecedorId?: string },
+    options: {
+      autoImport: boolean;
+      fornecedorId?: string;
+      classificacaoNota?: 'REPASSE' | 'VENDA';
+    },
     actor: AuthUser,
     ip: string,
   ) {
@@ -133,6 +145,7 @@ export class NotasService {
         dataCirurgia: extraction.extracted.dataCirurgia,
         cirurgiao: extraction.extracted.cirurgiao,
         tipoNota: extraction.extracted.tipoNota,
+        ...(options.classificacaoNota ? { classificacaoNota: options.classificacaoNota } : {}),
         serieNfe: extraction.extracted.serieNfe,
         numeroNfe: extraction.extracted.numeroNfe,
         chaveAcesso: extraction.extracted.chaveAcesso,
@@ -168,6 +181,178 @@ export class NotasService {
       resolvedFornecedorId: resolvedFornecedorId ?? null,
       ...extraction,
     };
+  }
+
+  async importBatch(
+    files: Array<{ buffer: Buffer; originalname: string; size: number }>,
+    options: { fornecedorId?: string; classificacaoNota?: string },
+    actor: AuthUser,
+    idempotencyKeyHeader: string | undefined,
+    ip: string,
+  ): Promise<BatchImportResponse> {
+    if (!Array.isArray(files) || files.length === 0) {
+      throw new AppException(
+        'BATCH_EMPTY',
+        'Selecione pelo menos um arquivo PDF ou XML para enviar.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (files.length > BATCH_MAX_FILES) {
+      throw new AppException(
+        'BATCH_LIMIT_EXCEEDED',
+        `É possível enviar no máximo ${BATCH_MAX_FILES} arquivos por lote.`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (actor.perfil === Perfil.FORNECEDOR && !actor.empresaId) {
+      throw new AppException('FORBIDDEN', 'Usuário sem empresa vinculada.', HttpStatus.FORBIDDEN);
+    }
+
+    const totalBytes = files.reduce((acc, f) => acc + (f?.size ?? f?.buffer?.length ?? 0), 0);
+    if (totalBytes > BATCH_MAX_TOTAL_BYTES) {
+      throw new AppException(
+        'BATCH_TOO_LARGE',
+        'O tamanho total do lote excede o limite de 50 MB.',
+        HttpStatus.PAYLOAD_TOO_LARGE,
+      );
+    }
+
+    let classificacaoNota: 'REPASSE' | 'VENDA' | undefined;
+    if (options.classificacaoNota) {
+      if (options.classificacaoNota !== 'REPASSE' && options.classificacaoNota !== 'VENDA') {
+        throw new AppException(
+          'INVALID_CLASSIFICACAO',
+          'Classificação inválida. Utilize REPASSE ou VENDA.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      classificacaoNota = options.classificacaoNota;
+    }
+
+    const rota = 'POST /notas/importar-lote';
+    let idempotencyKey: string | undefined;
+    let requestHash: string | undefined;
+    if (idempotencyKeyHeader) {
+      idempotencyKey = this.idempotency.validateKey(idempotencyKeyHeader);
+      requestHash = this.idempotency.hashBody({
+        fornecedorId: actor.perfil === Perfil.ADMIN ? options.fornecedorId || null : actor.empresaId,
+        classificacaoNota: classificacaoNota ?? null,
+        files: files.map((f) => ({
+          name: path.basename(f.originalname || 'nota-fiscal.pdf').slice(0, 255),
+          size: f.size ?? f.buffer?.length ?? 0,
+        })),
+      });
+      const replay = await this.idempotency.findReplay(actor.id, rota, idempotencyKey, requestHash);
+      if (replay) {
+        return replay.body as BatchImportResponse;
+      }
+    }
+
+    const resultados: BatchImportItemResult[] = new Array(files.length);
+    let nextIndex = 0;
+
+    const worker = async () => {
+      while (nextIndex < files.length) {
+        const current = nextIndex;
+        nextIndex += 1;
+        const file = files[current];
+        const safeName = path.basename(file?.originalname || 'nota-fiscal.pdf').slice(0, 255);
+
+        try {
+          const res = await this.importPdf(
+            file,
+            {
+              autoImport: true,
+              fornecedorId:
+                actor.perfil === Perfil.ADMIN ? options.fornecedorId || undefined : undefined,
+              classificacaoNota,
+            },
+            actor,
+            ip,
+          );
+
+          if (res.autoImported && res.nota) {
+            const notaBody = res.nota as Record<string, unknown>;
+            resultados[current] = {
+              arquivo: safeName,
+              status: 'IMPORTADA',
+              notaId: typeof notaBody.id === 'string' ? notaBody.id : undefined,
+              numeroNfe:
+                typeof notaBody.numeroNfe === 'string'
+                  ? notaBody.numeroNfe
+                  : res.extracted.numeroNfe,
+              serieNfe:
+                typeof notaBody.serieNfe === 'string'
+                  ? notaBody.serieNfe
+                  : res.extracted.serieNfe,
+              valorTotal:
+                typeof notaBody.valorTotal === 'string'
+                  ? notaBody.valorTotal
+                  : res.extracted.valorTotal,
+              mensagem: 'Nota importada com sucesso.',
+            };
+          } else {
+            const missing =
+              res.missingRequiredFields.length > 0
+                ? `Campos obrigatórios ausentes: ${res.missingRequiredFields.join(', ')}.`
+                : 'Não foi possível identificar o fornecedor ou os dados fiscais obrigatórios.';
+            resultados[current] = {
+              arquivo: safeName,
+              status: 'ERRO',
+              numeroNfe: res.extracted.numeroNfe,
+              serieNfe: res.extracted.serieNfe,
+              mensagem: missing,
+            };
+          }
+        } catch (err) {
+          if (err instanceof AppException) {
+            const resp = err.getResponse() as { code?: string; message?: string };
+            const isDup =
+              err.getStatus() === HttpStatus.CONFLICT || resp?.code === 'NFE_DUPLICADA';
+            resultados[current] = {
+              arquivo: safeName,
+              status: isDup ? 'DUPLICADA' : 'ERRO',
+              mensagem:
+                typeof resp?.message === 'string'
+                  ? resp.message
+                  : isDup
+                    ? 'Nota fiscal já cadastrada para este fornecedor.'
+                    : 'Não foi possível importar este arquivo.',
+            };
+          } else {
+            resultados[current] = {
+              arquivo: safeName,
+              status: 'ERRO',
+              mensagem: 'Falha inesperada ao processar o arquivo.',
+            };
+          }
+        }
+      }
+    };
+
+    const workersCount = Math.min(BATCH_MAX_CONCURRENCY, files.length);
+    await Promise.all(Array.from({ length: workersCount }, () => worker()));
+
+    const response: BatchImportResponse = {
+      total: resultados.length,
+      importadas: resultados.filter((r) => r.status === 'IMPORTADA').length,
+      duplicadas: resultados.filter((r) => r.status === 'DUPLICADA').length,
+      erros: resultados.filter((r) => r.status === 'ERRO').length,
+      resultados,
+    };
+
+    if (idempotencyKey && requestHash) {
+      await this.idempotency.save({
+        usuarioId: actor.id,
+        rota,
+        chave: idempotencyKey,
+        requestHash,
+        responseStatus: HttpStatus.OK,
+        responseJson: response as unknown as Record<string, unknown>,
+      });
+    }
+
+    return response;
   }
 
   async getPdfForDownload(id: string, actor: AuthUser) {

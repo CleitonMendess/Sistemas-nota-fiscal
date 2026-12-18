@@ -12,10 +12,11 @@ import {
   Req,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import {
   ConferirNotaInput,
   conferirNotaSchema,
@@ -69,6 +70,33 @@ export class NotasController {
       file,
       { autoImport, fornecedorId: fornecedorId || undefined },
       user,
+      getClientIp(req),
+    );
+  }
+
+  @Post('importar-lote')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FilesInterceptor('files', 25, {
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  importBatch(
+    @UploadedFiles() files: Array<{ buffer: Buffer; originalname: string; size: number }>,
+    @Body('fornecedorId') fornecedorId: string | undefined,
+    @Body('classificacaoNota') classificacaoNota: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.service.importBatch(
+      files ?? [],
+      {
+        fornecedorId: fornecedorId || undefined,
+        classificacaoNota: classificacaoNota || undefined,
+      },
+      user,
+      idempotencyKey,
       getClientIp(req),
     );
   }

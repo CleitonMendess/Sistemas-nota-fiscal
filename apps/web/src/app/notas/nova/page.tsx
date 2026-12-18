@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowLeft, CheckCircle2, FileUp, Lock, Plus, Trash2, X } from 'lucide-react';
 import { currentMonthSaoPaulo, todaySaoPaulo } from '@opme/shared';
 import { AppShell } from '@/components/AppShell';
+import { BatchUploadPanel } from '@/components/notas/BatchUploadPanel';
 import { useAuth } from '@/contexts/AuthContext';
 import { ApiError, apiFetch, apiUploadPdf, generateIdempotencyKey } from '@/lib/api';
 
@@ -42,6 +43,7 @@ export default function NovaNotaPage() {
   const hoje = todaySaoPaulo();
 
   const [fornecedores, setFornecedores] = useState<EmpresaOption[]>([]);
+  const [batchFiles, setBatchFiles] = useState<File[]>([]);
   const [pdfFornecedorLocked, setPdfFornecedorLocked] = useState(false);
   const [capturedFields, setCapturedFields] = useState<Set<string>>(new Set());
   const [uploadingPdf, setUploadingPdf] = useState(false);
@@ -108,6 +110,34 @@ export default function NovaNotaPage() {
       delete copy[field];
       return copy;
     });
+  };
+
+  const handleFilesSelect = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const selected = Array.from(fileList);
+
+    if (batchFiles.length > 0 || selected.length > 1) {
+      setError(null);
+      setPdfFeedback(null);
+      setBatchFiles((prev) => {
+        const merged = [...prev];
+        for (const f of selected) {
+          const exists = merged.some(
+            (m) => m.name === f.name && m.size === f.size && m.lastModified === f.lastModified,
+          );
+          if (!exists) merged.push(f);
+        }
+        if (merged.length > 20) {
+          setError('Máximo de 20 arquivos por envio. Apenas os 20 primeiros foram mantidos.');
+          return merged.slice(0, 20);
+        }
+        return merged;
+      });
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    void handlePdfSelect(selected[0]);
   };
 
   const handlePdfSelect = async (file: File | undefined) => {
@@ -272,9 +302,10 @@ export default function NovaNotaPage() {
           <input
             ref={fileInputRef}
             type="file"
+            multiple
             accept="application/pdf,.pdf,application/xml,text/xml,.xml"
             className="hidden"
-            onChange={(e) => handlePdfSelect(e.target.files?.[0])}
+            onChange={(e) => handleFilesSelect(e.target.files)}
           />
           <button
             type="button"
@@ -285,7 +316,7 @@ export default function NovaNotaPage() {
             <FileUp className="h-3.5 w-3.5" />
             {uploadingPdf ? 'Lendo arquivo...' : 'Importar NF-e (XML / PDF)'}
           </button>
-          {notaImportada && !error && (
+          {batchFiles.length === 0 && notaImportada && !error && (
             <button
               type="submit"
               form="nova-nota-form"
@@ -320,12 +351,30 @@ export default function NovaNotaPage() {
         </div>
       )}
 
+      {batchFiles.length > 0 ? (
+        <BatchUploadPanel
+          files={batchFiles}
+          isAdmin={user?.perfil === 'ADMIN'}
+          fornecedores={fornecedores}
+          onAddMore={() => fileInputRef.current?.click()}
+          onRemoveFile={(idx) =>
+            setBatchFiles((prev) => prev.filter((_, i) => i !== idx))
+          }
+          onReplaceFiles={(next) => setBatchFiles(next)}
+          onClear={() => {
+            setBatchFiles([]);
+            setError(null);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+          }}
+        />
+      ) : (
+        <>
       {!notaImportada && (
         <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#2A2C32] bg-[#18191B] px-3 py-2 text-xs text-[#9CA1AA]">
           <Lock className="h-3.5 w-3.5 shrink-0 text-[#5EA89E]" />
           <span>
-            Importe o PDF da DANFE acima para identificar a nota. Após a importação, os campos não
-            sensíveis serão liberados para edição.
+            Importe um ou vários arquivos XML/PDF acima. Com 1 arquivo o formulário é preenchido;
+            com vários arquivos todas as notas são importadas de uma vez.
           </span>
         </div>
       )}
@@ -952,6 +1001,8 @@ export default function NovaNotaPage() {
           </button>
         </div>
       </form>
+        </>
+      )}
     </AppShell>
   );
 }
