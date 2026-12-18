@@ -1,0 +1,86 @@
+{
+  "slug": "007-ajuda-tutorial-usuarios",
+  "title": "Central de Ajuda, Tutorial Interativo e Ajuda Contextual",
+  "stack": ["frontend"],
+  "spec_path": ".specs/007-ajuda-tutorial-usuarios/SPEC.md",
+  "test_commands": [
+    "cd apps/web && ./node_modules/.bin/tsc --noEmit",
+    "cd apps/api && ./node_modules/.bin/vitest run ../web/test/help-content.spec.ts"
+  ],
+  "tasks": [
+    {
+      "id": "T1_TDD_RED_HELP",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Criar testes unitários TDD (RED) para filtragem por perfil, busca sem acentos e ajuda contextual por rota",
+      "depends_on": [],
+      "owned_files": [
+        "apps/web/test/help-content.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03"]
+    },
+    {
+      "id": "T2_HELP_CONTENT_LIB",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar catálogo tipado help-content.ts com guias, FAQ, passos de tour, busca normalizada e ajuda por rota",
+      "depends_on": ["T1_TDD_RED_HELP"],
+      "owned_files": [
+        "apps/web/src/lib/help-content.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03"]
+    },
+    {
+      "id": "T3_HELP_COMPONENTS",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Criar componentes acessíveis ContextualHelpDrawer e OnboardingTour com persistência em localStorage",
+      "depends_on": ["T2_HELP_CONTENT_LIB"],
+      "owned_files": [
+        "apps/web/src/components/ajuda/ContextualHelpDrawer.tsx",
+        "apps/web/src/components/ajuda/OnboardingTour.tsx"
+      ],
+      "acceptance_refs": ["AC-03", "AC-05"]
+    },
+    {
+      "id": "T4_AJUDA_PAGE_AND_SHELL",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Criar página /ajuda, adicionar item Ajuda e botão contextual no AppShell e acoplar OnboardingTour no /dashboard",
+      "depends_on": ["T3_HELP_COMPONENTS"],
+      "owned_files": [
+        "apps/web/src/app/ajuda/page.tsx",
+        "apps/web/src/components/AppShell.tsx",
+        "apps/web/src/app/dashboard/page.tsx"
+      ],
+      "acceptance_refs": ["AC-04", "AC-05"]
+    },
+    {
+      "id": "T5_TDD_GREEN_VERIFY",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Executar testes unitários, typecheck e build Next.js validando AC-01 a AC-05",
+      "depends_on": ["T4_AJUDA_PAGE_AND_SHELL"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05"]
+    },
+    {
+      "id": "T6_SEC_LGPD_AUDIT",
+      "agent": "04-sec-lgpd-auditor",
+      "phase": "audit",
+      "summary": "Auditar ausência de PII, ausência de dangerouslySetInnerHTML e isolamento de conteúdo ADMIN vs FORNECEDOR",
+      "depends_on": ["T5_TDD_GREEN_VERIFY"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-04"]
+    },
+    {
+      "id": "T7_DEPLOY_VPS",
+      "agent": "06-devops-vps-git",
+      "phase": "ops",
+      "summary": "Commit atômico, push na main e validação do deploy automático na VPS",
+      "depends_on": ["T6_SEC_LGPD_AUDIT"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-04", "AC-05"]
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import {
   Building2,
   FileBarChart2,
   FileText,
+  HelpCircle,
   Home,
   LogOut,
   Menu,
@@ -20,6 +21,8 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { apiFetch, apiFetchCached, invalidateApiCache } from '@/lib/api';
 import { AdminAvatar } from './AdminAvatar';
+import { ContextualHelpDrawer } from './ajuda/ContextualHelpDrawer';
+import { OnboardingTour } from './ajuda/OnboardingTour';
 import { LogoWordmark } from './LogoIcon';
 
 interface AppShellProps {
@@ -189,6 +192,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
   const [notificacoes, setNotificacoes] = useState<NotificacaoItem[]>([]);
   const [naoLidas, setNaoLidas] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -258,6 +262,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
     ...(user.perfil === 'ADMIN'
       ? [{ href: '/empresas', label: 'Fornecedores', icon: Building2 }]
       : []),
+    { href: '/ajuda', label: 'Ajuda & Tutorial', icon: HelpCircle },
   ];
 
   const handleLogout = async () => {
@@ -280,13 +285,24 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
           <Link href={user.perfil === 'ADMIN' ? '/dashboard' : '/notas'} className="flex items-center">
             <LogoWordmark className="h-7 w-auto" />
           </Link>
-          <NotificationBell
-            notificacoes={notificacoes}
-            naoLidas={naoLidas}
-            onCarregar={carregarNotificacoes}
-            onMarcarLida={marcarLida}
-            dropdownClassName="left-0 top-9"
-          />
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              aria-label="Ajuda desta tela"
+              title="Ajuda desta tela"
+              className="rounded-lg p-2 text-[#9CA1AA] hover:bg-[#1E2024] hover:text-[#E6E7EA]"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+            <NotificationBell
+              notificacoes={notificacoes}
+              naoLidas={naoLidas}
+              onCarregar={carregarNotificacoes}
+              onMarcarLida={marcarLida}
+              dropdownClassName="left-0 top-9"
+            />
+          </div>
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto p-2.5">
@@ -370,6 +386,15 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
             <LogoWordmark className="h-7 w-auto" />
           </Link>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              aria-label="Ajuda desta tela"
+              title="Ajuda desta tela"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#C9CCD1] hover:bg-[#23252A]"
+            >
+              <HelpCircle className="h-5 w-5" />
+            </button>
             <NotificationBell
               notificacoes={notificacoes}
               naoLidas={naoLidas}
@@ -481,6 +506,17 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
           )}
         </main>
       </div>
+
+      <ContextualHelpDrawer
+        open={helpOpen}
+        pathname={pathname}
+        role={user.perfil === 'ADMIN' ? 'ADMIN' : 'FORNECEDOR'}
+        onClose={() => setHelpOpen(false)}
+      />
+      <OnboardingTour
+        userId={user.id}
+        role={user.perfil === 'ADMIN' ? 'ADMIN' : 'FORNECEDOR'}
+      />
     </div>
   );
 }
