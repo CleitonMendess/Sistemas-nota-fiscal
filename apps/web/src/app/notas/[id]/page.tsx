@@ -845,18 +845,11 @@ export default function NotaDetailPage() {
                                     <div className="font-medium text-[#E6E7EA]">
                                       {item.descricao}
                                     </div>
-                                    {(item.codigo || item.anvisa) && (
+                                    {item.anvisa && (
                                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#7C818B]">
-                                        {item.codigo && (
-                                          <span className="rounded border border-[#2A2C32] bg-[#18191B] px-1.5 py-0.5 font-mono text-[#9CA1AA]">
-                                            Cód. {item.codigo}
-                                          </span>
-                                        )}
-                                        {item.anvisa && (
-                                          <span className="rounded border border-[#2A2C32] bg-[#18191B] px-1.5 py-0.5 font-mono text-[#9CA1AA]">
-                                            ANVISA {item.anvisa}
-                                          </span>
-                                        )}
+                                        <span className="rounded border border-[#2A2C32] bg-[#18191B] px-1.5 py-0.5 font-mono text-[#9CA1AA]">
+                                          ANVISA {item.anvisa}
+                                        </span>
                                       </div>
                                     )}
                                   </div>

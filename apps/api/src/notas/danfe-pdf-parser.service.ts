@@ -727,7 +727,10 @@ export class DanfePdfParserService {
   }
 
   private cleanMaterialDescription(raw: string): string {
-    let v = raw
+    const v = raw
+      // Remove eventual prefixo de endereço/entrega que tenha ficado na mesma linha antes do item
+      .replace(/^.*?\b(?:Munic[íi]pio|Municipio)\s*:.*?(?:\bPa[íi]s\s*:\s*Brasil\b|\bUF\s*:\s*[A-Z]{2}\b)\s*/i, '')
+      .replace(/^.*?\bUF\s*:\s*[A-Z]{2}\s+\bPa[íi]s\s*:\s*Brasil\b\s*/i, '')
       // Remove blocos entre parênteses de Lote / Anvisa / Reg. MS / Validade
       .replace(/\(\s*(?:LOTE|ANVISA|REG\.?\s*(?:MS|ANVISA)|VAL(?:IDADE)?|VENC(?:IMENTO)?|FAB(?:RICA[ÇC][ÃA]O)?)\b[^)]*\)/gi, ' ')
       // Remove metadados inline de Marca / Cod Anvisa / Cod Original / Lote / Vencimento / Validade / Série
@@ -756,7 +759,7 @@ export class DanfePdfParserService {
     const headerNoiseRe =
       /^(?:FOLHA\s+\d|RECEBEMOS\s+DE|DADOS\s+(?:DO\s+PRODUTO|ADICIONAIS)|C[ÓO]DIGO\s*DESCRI|Pedido\s*:|ENTREGA\s*:|;REDUCAO|RCTE\/GO|Procedimento\s+autorizado|Ajuste\s+SINIEF|ISENCAO\s+DE\s+ICMS|INFORMA[ÇC][ÕO]ES\s+COMPLEMENTARES|C[ÁA]LCULO\s+DO\s+(?:ISSQN|IMPOSTO)|TRANSPORTADOR\s*\/\s*VOLUMES|RESERVADO\s+AO\s+FISCO|Pa[íi]s\s*:\s*Brasil|Municipio\s*:)/i;
     const clinicalOrBankNoiseRe =
-      /(?:\b(?:Paciente|Benefici[áa]rio|Conv[êe]nio|M[ée]dico|Cirurgi[ãa]o|Atendimento|Autoriza[çc][ãa]o)\s*[:\-]|(?:\b(?:BB|Bradesco|Santander|Ita[uú]|Caixa|Sicoob|Sicredi)\b.*\b(?:Ag\.?|C\s*\/\s*C)\b)|\bAg\.?\s*:?\s*\d{3,}|\bC\s*\/\s*C\.?\s*\d{3,}|\bLOCAL\s+D[AE]\s+(?:CIRURGIA|ENTREGA|E\b))/i;
+      /(?:\b(?:Paciente|Benefici[áa]rio|Conv[êe]nio|M[ée]dico|Cirurgi[ãa]o|Atendimento|Autoriza[çc][ãa]o|Munic[íi]pio|Municipio|Pa[íi]s|Bairro|CEP|Logradouro|Endere[çc]o|Entrega)\s*[:\-]|\bUF\s*:\s*[A-Z]{2}\b|\bDIRETOR\s+SUL\b|(?:\b(?:BB|Bradesco|Santander|Ita[uú]|Caixa|Sicoob|Sicredi)\b.*\b(?:Ag\.?|C\s*\/\s*C)\b)|\bAg\.?\s*:?\s*\d{3,}|\bC\s*\/\s*C\.?\s*\d{3,}|\bLOCAL\s+D[AE]\s+(?:CIRURGIA|ENTREGA|E\b))/i;
 
     for (let i = 0; i < lines.length; i += 1) {
       const m = lines[i].match(fiscalRe);

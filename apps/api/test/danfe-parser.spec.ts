@@ -197,4 +197,21 @@ JOSE AFONSO DE ALMEIDA Paciente: 1860014566008-LOURENCIO ROCHA DOS SANTOS BB Ag.
       quantidade: 2,
     });
   });
+
+  it('strips delivery address noise (DIRETOR SUL / Municipio / UF / Pais) from item description', () => {
+    const parser = new DanfePdfParserService();
+    const items = parser.extractItemsFromText(`
+DIRETOR SUL Municipio: PALMAS UF: TO País: Brasil
+0067504DISSECTOR RETO 52X3MM E PA.02.03.0007
+901890990005102UND1,00005.378,40005.378,40
+    `);
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      codigo: '0067504',
+      descricao: 'DISSECTOR RETO 52X3MM E PA.02.03.0007',
+      quantidade: 1,
+      valorTotal: '5378.40',
+    });
+  });
 });
