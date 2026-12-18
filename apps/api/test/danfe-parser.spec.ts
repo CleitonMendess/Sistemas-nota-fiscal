@@ -160,4 +160,22 @@ Marca: COVIDIEN;Cod Anvisa 10349000502;
     expect(parsed.numeroNfe).toBe('98765');
     expect(parsed.valorTotal).toBe('4200.00');
   });
+
+  it('extracts full surgeon name when prefixed by CRO/CRM code or wrapped across lines', () => {
+    const parser = new DanfePdfParserService();
+
+    const sameLine = parser.parseText(`
+      MÉDICO: CRO-477-DR. CARLOS EDUARDO MENDES
+      PACIENTE: LOURENCIO ROCHA DOS SANTOS
+    `);
+    expect(sameLine.cirurgiao).toBe('DR. CARLOS EDUARDO MENDES');
+
+    const wrappedLine = parser.parseText(`
+      MÉDICO: CRO-477-
+      CARLOS EDUARDO MENDES
+      CONVÊNIO: 54-SERVIR SAUDE
+    `);
+    expect(wrappedLine.cirurgiao).toBe('CARLOS EDUARDO MENDES');
+    expect(wrappedLine.convenio).toBe('54-SERVIR SAUDE');
+  });
 });

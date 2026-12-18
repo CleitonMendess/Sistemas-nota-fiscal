@@ -18,7 +18,7 @@ RUN pnpm --filter @opme/api prisma:generate
 RUN pnpm --filter @opme/api build
 
 FROM node:22-alpine AS runtime
-RUN apk add --no-cache openssl libc6-compat wget poppler-utils tesseract-ocr tesseract-ocr-data-por
+RUN apk add --no-cache openssl libc6-compat wget poppler-utils poppler-data font-liberation font-dejavu tesseract-ocr tesseract-ocr-data-por
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3333

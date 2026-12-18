@@ -381,6 +381,68 @@ export class DanfePdfParserService {
     return v.length >= 2 ? v.slice(0, 100) : undefined;
   }
 
+  /**
+   * Limpa o nome do cirurgião/médico extraído do DANFE:
+   * - remove prefixo de conselho profissional (ex: "CRO-477-", "CRM-TO-1234 - ") quando seguido do nome
+   * - corta em delimitadores estruturais e rótulos de campos vizinhos
+   * - remove separadores soltos no início/fim
+   */
+  cleanCirurgiao(raw: string | undefined | null): string | undefined {
+    if (!raw) return undefined;
+    let v = raw.replace(/\s+/g, ' ').trim();
+    v = v.replace(/^[\(\[\s]+/, '');
+    const delimIdx = v.search(/[)|;]/);
+    if (delimIdx > 0) v = v.slice(0, delimIdx);
+    const stopIdx = v.search(
+      /\b(?:PACIENTE|CONV[ÊE]NIO|OPERADORA|PLANO|HOSPITAL|UNIDADE|GUIA|SENHA|ATENDIMENTO|DATA\s+(?:DA\s+)?CIRURGIA|LOCAL\s+CIRURGIA|PEDIDO|CNPJ|CPF)\s*[:\-]?/i,
+    );
+    if (stopIdx > 0) v = v.slice(0, stopIdx);
+    // Remove prefixo de conselho (CRO-477-, CRM 12345/SP -, etc.) quando houver nome após ele
+    const uf = '(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)';
+    const councilRe = new RegExp(
+      `^(?:CRM|CRO|COREN|CREFITO|CRBM)(?:[-/\\s]*${uf}\\b)?[-:\\s]*\\d{1,8}(?:[-/\\s]*${uf}\\b)?\\s*[-–—:./]?\\s*(?=[A-Za-zÀ-Úà-ú]{2})`,
+      'i',
+    );
+    const withoutCouncil = v.replace(councilRe, '').trim();
+    if (withoutCouncil.length >= 3 && /[A-Za-zÀ-Úà-ú]{2}/.test(withoutCouncil)) {
+      v = withoutCouncil;
+    }
+    v = v.replace(/^[-–—|;:.,]+|[-–—|;:.,]+$/g, '').trim();
+    if (v.length < 2 || !/[A-Za-zÀ-Úà-ú]{2}/.test(v)) return undefined;
+    if (/^(?:N\/A|NAO\s+INFORMADO|NÃO\s+INFORMADO)$/i.test(v)) return undefined;
+    return v.slice(0, 150);
+  }
+
+  private extractCirurgiao(text: string): string | undefined {
+    const parenMatch = text.match(/\(\s*(?:CIRURGI[ÃA]O|M[ÉE]DICO)\s*[:\-]?\s*([^)]+)\)/i);
+    if (parenMatch) {
+      return this.cleanCirurgiao(parenMatch[1]);
+    }
+
+    const lineMatch = text.match(/(?:CIRURGI[ÃA]O|M[ÉE]DICO)\s*[:\-]\s*([^\n;|)]+)/i);
+    if (!lineMatch) return undefined;
+
+    let raw = lineMatch[1].trim();
+    const afterStart = (lineMatch.index ?? 0) + lineMatch[0].length;
+    const endsWithSeparator = /[-–—:/]$/.test(raw);
+    const onlyCouncilCode = /^(?:CRM|CRO|COREN|CREFITO|CRBM)(?:[-/\s]*[A-Z]{2})?[-:\s]*\d{1,8}[-:\s]*$/i.test(raw);
+
+    if (endsWithSeparator || onlyCouncilCode) {
+      const rest = text.slice(afterStart);
+      const nextLineMatch = rest.match(/^\s*\n\s*([^\n;|)]+)/);
+      if (
+        nextLineMatch &&
+        !/^(?:PACIENTE|CONV[ÊE]NIO|OPERADORA|PLANO|HOSPITAL|UNIDADE|GUIA|SENHA|ATENDIMENTO|DATA\s+(?:DA\s+)?CIRURGIA|LOCAL\s+CIRURGIA|PEDIDO|OBSERVA[ÇC][ÕO]ES|VALOR|CHAVE)\b/i.test(
+          nextLineMatch[1].trim(),
+        )
+      ) {
+        raw = `${raw} ${nextLineMatch[1].trim()}`;
+      }
+    }
+
+    return this.cleanCirurgiao(raw);
+  }
+
   parseText(rawText: string): ParsedDanfeFields {
     const text = rawText.replace(/\r/g, '');
     const result: ParsedDanfeFields = {
@@ -489,10 +551,8 @@ export class DanfePdfParserService {
       text.match(/(?:GUIA|AUTORIZA[ÇC][ÃA]O|SENHA)\s*[:#\-]\s*([A-Z0-9./-]{2,50})/i);
     if (guiaMatch) result.numeroGuia = guiaMatch[1].trim();
 
-    const cirMatch =
-      text.match(/\(\s*(?:CIRURGI[ÃA]O|M[ÉE]DICO)\s*[:\-]?\s*([^)\n]+)\)/i) ||
-      text.match(/(?:CIRURGI[ÃA]O|M[ÉE]DICO)\s*[:\-]\s*([^\n;|)]+)/i);
-    if (cirMatch) result.cirurgiao = this.cleanField(cirMatch[1], 150);
+    const cirurgiao = this.extractCirurgiao(text);
+    if (cirurgiao) result.cirurgiao = cirurgiao;
 
     const dtCirMatch =
       text.match(/\(\s*(?:DATA\s+(?:DA\s+)?CIRURGIA|CIRURGIA\s+EM)\s*[:\-]?\s*(\d{2}\/\d{2}\/\d{4})\s*\)/i) ||
