@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { needsOcr } from '../src/notas/danfe-pdf-ocr';
 import { DanfePdfParserService } from '../src/notas/danfe-pdf-parser.service';
 
 describe('DanfePdfParserService', () => {
@@ -118,5 +119,45 @@ Marca: COVIDIEN;Cod Anvisa 10349000502;
       anvisa: '10349000502',
       quantidade: 18,
     });
+  });
+
+  it('detects empty, short, and cid-corrupted PDF text as needing Tesseract OCR', () => {
+    expect(needsOcr('')).toBe(true);
+    expect(needsOcr('   \n  ')).toBe(true);
+    expect(needsOcr('Página 1 de 1')).toBe(true);
+    expect(needsOcr('(cid:12)(cid:13)(cid:14)(cid:15)(cid:16)(cid:17) abc')).toBe(true);
+    expect(
+      needsOcr(
+        'DANFE - DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRÔNICA CHAVE DE ACESSO 35261111444777000161550020000987651234567890',
+      ),
+    ).toBe(false);
+  });
+
+  it('falls back to Tesseract OCR when native PDF extraction returns no readable text', async () => {
+    const parser = new DanfePdfParserService();
+    const ocrSample = `
+      DANFE - DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRÔNICA
+      CHAVE DE ACESSO
+      3526 1111 4447 7700 0161 5500 2000 0987 6512 3456 7890
+      DATA DA EMISSÃO: 25/11/2026
+      VALOR TOTAL DA NOTA: R$ 4.200,00
+    `;
+    vi.spyOn(
+      parser as unknown as { extractPdfTextWithLayoutOnly: (b: Buffer) => Promise<string> },
+      'extractPdfTextWithLayoutOnly',
+    ).mockResolvedValue('');
+    const ocrSpy = vi
+      .spyOn(parser as unknown as { extractPdfTextWithOcr: (b: Buffer) => Promise<string> }, 'extractPdfTextWithOcr')
+      .mockResolvedValue(ocrSample);
+
+    const text = await (
+      parser as unknown as { extractPdfTextWithLayout: (b: Buffer) => Promise<string> }
+    ).extractPdfTextWithLayout(Buffer.from('%PDF-1.4\n%%EOF'));
+
+    expect(ocrSpy).toHaveBeenCalledTimes(1);
+    const parsed = parser.parseText(text);
+    expect(parsed.chaveAcesso).toBe('35261111444777000161550020000987651234567890');
+    expect(parsed.numeroNfe).toBe('98765');
+    expect(parsed.valorTotal).toBe('4200.00');
   });
 });

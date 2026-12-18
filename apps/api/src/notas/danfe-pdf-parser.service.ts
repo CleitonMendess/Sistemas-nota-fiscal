@@ -10,6 +10,7 @@ const pdfParse = require('pdf-parse/lib/pdf-parse.js') as (
   buf: Buffer,
 ) => Promise<{ text: string }>;
 import { AppException } from '../common/errors/app.exception';
+import { extractTextWithTesseract, needsOcr } from './danfe-pdf-ocr';
 
 export interface ParsedDanfeItem {
   codigo?: string;
@@ -162,9 +163,20 @@ export class DanfePdfParserService {
   }
 
   /**
+   * Fallback OCR via Tesseract + pdftoppm para PDFs digitalizados ou sem camada de texto legível.
+   */
+  protected async extractPdfTextWithOcr(buffer: Buffer): Promise<string> {
+    try {
+      return await extractTextWithTesseract(buffer);
+    } catch {
+      return '';
+    }
+  }
+
+  /**
    * Texto principal via pdf-parse (ordem de leitura que as regras de parseText/itens esperam).
-   * O leitor por coordenadas (pdfjs-dist) só entra como fallback quando o texto vem vazio
-   * (ex.: PDFs com fluxo de texto atípico).
+   * O leitor por coordenadas (pdfjs-dist) entra como fallback quando o texto vem vazio/corrompido,
+   * seguido pelo OCR via Tesseract para PDFs escaneados ou baseados em imagem.
    */
   private async extractPdfTextWithLayout(buffer: Buffer): Promise<string> {
     let primary = '';
@@ -173,10 +185,16 @@ export class DanfePdfParserService {
     } catch {
       primary = '';
     }
-    if (primary.trim().length >= 50) return primary;
+    if (!needsOcr(primary)) return primary;
+
     const layout = await this.extractPdfTextWithLayoutOnly(buffer);
+    if (!needsOcr(layout)) return layout;
+
+    const ocr = await this.extractPdfTextWithOcr(buffer);
+    if (ocr.trim().length > 0) return ocr;
+
     if (layout.trim().length > 0) return layout;
-    if (primary) return primary;
+    if (primary.trim().length > 0) return primary;
     throw new Error('PDF sem texto legível');
   }
 
@@ -558,6 +576,22 @@ export class DanfePdfParserService {
         );
       }
       extracted = this.parseText(parsedText);
+      if (!extracted.chaveAcesso && !extracted.numeroNfe && !extracted.valorTotal) {
+        const ocrText = await this.extractPdfTextWithOcr(file.buffer);
+        if (ocrText.trim().length > 0) {
+          const ocrExtracted = this.parseText(ocrText);
+          const merged: ParsedDanfeFields = { ...extracted };
+          for (const [key, value] of Object.entries(ocrExtracted)) {
+            if (value !== undefined && value !== '' && !merged[key as keyof ParsedDanfeFields]) {
+              (merged as unknown as Record<string, unknown>)[key] = value;
+            }
+          }
+          if (ocrExtracted.chaveAcesso || ocrExtracted.numeroNfe || ocrExtracted.valorTotal) {
+            merged.tipoNota = ocrExtracted.tipoNota;
+          }
+          extracted = merged;
+        }
+      }
     }
 
     await fs.mkdir(this.uploadsDir, { recursive: true });
