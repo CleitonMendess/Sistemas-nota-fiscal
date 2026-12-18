@@ -62,7 +62,7 @@ export const STATUS_LEGEND: StatusLegendItem[] = [
   },
   {
     status: 'EM_ANALISE_GLOSA',
-    label: 'Em Análise de Glosa',
+    label: 'Em Análise',
     description: 'Existe divergência ou questionamento de valor/item em apuração.',
     badgeClass: 'border-amber-800/60 bg-amber-950/50 text-amber-300',
   },
@@ -140,8 +140,8 @@ export const HELP_GUIDES: HelpGuide[] = [
         description: 'Usuários ADMIN marcados como Gestor podem registrar a conferência formal com observação na tela /notas/[id].',
       },
       {
-        title: 'Aprazar ou abrir Análise de Glosa',
-        description: 'Defina a previsão de pagamento (Aprazada) ou registre divergências em Em Análise de Glosa com valor e motivo.',
+        title: 'Aprazar ou colocar Em Análise',
+        description: 'Defina a previsão de pagamento (Aprazada) ou registre divergências em Em Análise com motivo.',
       },
       {
         title: 'Marcar como Paga (Imutável)',
@@ -313,7 +313,7 @@ const CONTEXTUAL_HELP: ContextualHelpEntry[] = [
     routePrefix: '/notas',
     title: 'Listagem de Notas Fiscais',
     tips: [
-      'Filtre por status (Pendente, Aprazada, Em Análise de Glosa, Rejeitada ou Paga) para priorizar ações.',
+      'Filtre por status (Pendente, Aprazada, Em Análise, Rejeitada ou Paga) para priorizar ações.',
       'Clique em qualquer linha para abrir os itens OPME, observações e histórico operacional.',
     ],
     relatedGuideId: 'envio-individual-lote',
