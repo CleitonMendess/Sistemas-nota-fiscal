@@ -690,33 +690,29 @@ export default function NotaDetailPage() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[#7C818B]">Código de Atendimento</dt>
-                    <dd className="mt-0.5 font-mono text-xs text-[#D1D5DB]">
-                      {nota.atendimentoCodigo || '—'}
-                    </dd>
-                  </div>
-                  <div>
                     <dt className="text-xs text-[#7C818B]">Hospital / Unidade</dt>
                     <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.hospitalLocal}</dd>
                   </div>
-                  <div>
-                    <dt className="text-xs text-[#7C818B]">Data da Cirurgia</dt>
-                    <dd className="mt-0.5 text-sm text-[#D1D5DB] tabular-nums">
-                      {formatDateBr(nota.dataCirurgia)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-[#7C818B]">Convênio</dt>
-                    <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.convenio || '—'}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-[#7C818B]">Nº Guia / Autorização</dt>
-                    <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.numeroGuia || '—'}</dd>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <dt className="text-xs text-[#7C818B]">Cirurgião</dt>
-                    <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.cirurgiao || '—'}</dd>
-                  </div>
+                  {nota.convenio && (
+                    <div>
+                      <dt className="text-xs text-[#7C818B]">Convênio</dt>
+                      <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.convenio}</dd>
+                    </div>
+                  )}
+                  {nota.cirurgiao && (
+                    <div>
+                      <dt className="text-xs text-[#7C818B]">Cirurgião</dt>
+                      <dd className="mt-0.5 text-sm text-[#D1D5DB]">{nota.cirurgiao}</dd>
+                    </div>
+                  )}
+                  {nota.dataCirurgia && (
+                    <div>
+                      <dt className="text-xs text-[#7C818B]">Data da Cirurgia</dt>
+                      <dd className="mt-0.5 text-sm text-[#D1D5DB] tabular-nums">
+                        {formatDateBr(nota.dataCirurgia)}
+                      </dd>
+                    </div>
+                  )}
                 </dl>
               </div>
 
@@ -732,37 +728,29 @@ export default function NotaDetailPage() {
                     </dd>
                   </div>
                   {user?.perfil === 'ADMIN' && (
-                    <>
-                      <div>
-                        <dt className="text-xs text-[#7C818B]">Valor da Glosa</dt>
-                        <dd className="mt-0.5 text-lg font-semibold text-amber-300 tabular-nums">
-                          {nota.valorGlosa ? formatCurrencyBr(nota.valorGlosa) : '—'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-[#7C818B]">Valor Final a Pagar</dt>
-                        <dd className="mt-0.5 text-lg font-semibold text-emerald-300 tabular-nums">
-                          {formatCurrencyBr(nota.valorFinal)}
-                        </dd>
-                      </div>
-                    </>
+                    <div>
+                      <dt className="text-xs text-[#7C818B]">Valor Final a Pagar</dt>
+                      <dd className="mt-0.5 text-lg font-semibold text-emerald-300 tabular-nums">
+                        {formatCurrencyBr(nota.valorFinal)}
+                      </dd>
+                    </div>
                   )}
-                  <div>
-                    <dt className="text-xs text-[#7C818B]">Vencimento</dt>
-                    <dd className="mt-0.5 text-sm font-medium text-[#E6E7EA] tabular-nums">
-                      {formatDateBr(nota.vencimento)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-[#7C818B]">Mês de Referência</dt>
-                    <dd className="mt-0.5 text-sm font-medium text-[#E6E7EA] tabular-nums">
-                      {nota.mesReferencia}
-                    </dd>
-                  </div>
                   <div>
                     <dt className="text-xs text-[#7C818B]">Tipo de Nota</dt>
                     <dd className="mt-0.5 text-sm text-[#D1D5DB]">
                       {nota.tipoNota === 'REMESSA' ? 'Remessa em Consignação' : 'Venda Direta'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Data de Emissão</dt>
+                    <dd className="mt-0.5 text-sm text-[#D1D5DB] tabular-nums">
+                      {formatDateBr(nota.dataEmissao)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[#7C818B]">Vencimento</dt>
+                    <dd className="mt-0.5 text-sm font-medium text-[#E6E7EA] tabular-nums">
+                      {formatDateBr(nota.vencimento)}
                     </dd>
                   </div>
                   {nota.classificacaoNota && (
@@ -773,18 +761,14 @@ export default function NotaDetailPage() {
                       </dd>
                     </div>
                   )}
-                  <div>
-                    <dt className="text-xs text-[#7C818B]">Data de Emissão</dt>
-                    <dd className="mt-0.5 text-sm text-[#D1D5DB] tabular-nums">
-                      {formatDateBr(nota.dataEmissao)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-[#7C818B]">Data da Liquidação</dt>
-                    <dd className="mt-0.5 text-sm font-medium text-emerald-400 tabular-nums">
-                      {formatDateBr(nota.dataPagamento)}
-                    </dd>
-                  </div>
+                  {nota.dataPagamento && (
+                    <div>
+                      <dt className="text-xs text-[#7C818B]">Data da Liquidação</dt>
+                      <dd className="mt-0.5 text-sm font-medium text-emerald-400 tabular-nums">
+                        {formatDateBr(nota.dataPagamento)}
+                      </dd>
+                    </div>
+                  )}
                   {nota.chaveAcesso && (
                     <div className="sm:col-span-3">
                       <dt className="text-xs text-[#7C818B]">Chave de Acesso NF-e</dt>
