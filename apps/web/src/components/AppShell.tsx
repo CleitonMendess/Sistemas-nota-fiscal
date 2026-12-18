@@ -489,7 +489,7 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
             <div className="mx-auto mt-16 max-w-md rounded-xl border border-[#2A2C30] bg-[#18191B] p-8 text-center">
               <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-rose-400" />
               <h1 className="text-lg font-bold text-[#F3F4F6]">
-                Acesso não autorizado (403)
+                Acesso restrito
               </h1>
               <p className="mt-2 text-sm text-[#9CA1AA]">
                 Esta área é exclusiva para administradores do setor OPME do hospital.

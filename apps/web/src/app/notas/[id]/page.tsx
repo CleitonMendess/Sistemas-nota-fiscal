@@ -415,7 +415,7 @@ export default function NotaDetailPage() {
         </div>
       ) : notFound || !nota ? (
         <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-10 text-center">
-          <h1 className="text-base font-semibold text-[#F3F4F6]">Nota fiscal não encontrada (404)</h1>
+          <h1 className="text-base font-semibold text-[#F3F4F6]">Nota fiscal não encontrada</h1>
           <p className="mt-1 text-xs text-[#7C818B]">
             O registro não existe ou você não tem permissão para visualizá-lo.
           </p>

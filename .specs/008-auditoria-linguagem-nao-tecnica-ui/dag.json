@@ -1,0 +1,55 @@
+{
+  "slug": "008-auditoria-linguagem-nao-tecnica-ui",
+  "title": "Auditoria e Sanitização de Linguagem Técnica na Interface",
+  "stack": ["frontend"],
+  "spec_path": ".specs/008-auditoria-linguagem-nao-tecnica-ui/SPEC.md",
+  "test_commands": [
+    "cd apps/web && ../api/node_modules/.bin/vitest run test/help-content.spec.ts test/no-tech-jargon.spec.ts --root .",
+    "cd apps/web && ./node_modules/.bin/tsc --noEmit"
+  ],
+  "tasks": [
+    {
+      "id": "T1_TDD_RED_JARGON_AUDIT",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Criar teste automatizado no-tech-jargon.spec.ts que falha enquanto houver termos técnicos visíveis na UI",
+      "depends_on": [],
+      "owned_files": [
+        "apps/web/test/no-tech-jargon.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02"]
+    },
+    {
+      "id": "T2_SANITIZE_HELP_AND_UI",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Substituir jargões técnicos, rotas internas e códigos HTTP por linguagem de negócio em help-content, /ajuda e AppShell",
+      "depends_on": ["T1_TDD_RED_JARGON_AUDIT"],
+      "owned_files": [
+        "apps/web/src/lib/help-content.ts",
+        "apps/web/src/app/ajuda/page.tsx",
+        "apps/web/src/components/AppShell.tsx",
+        "apps/web/test/help-content.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02"]
+    },
+    {
+      "id": "T3_TDD_GREEN_VERIFY",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Validar testes de auditoria de linguagem, help-content e typecheck do frontend",
+      "depends_on": ["T2_SANITIZE_HELP_AND_UI"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-02"]
+    },
+    {
+      "id": "T4_DEPLOY_VPS",
+      "agent": "06-devops-vps-git",
+      "phase": "ops",
+      "summary": "Commit, push na main e validação do deploy automático na VPS",
+      "depends_on": ["T3_TDD_GREEN_VERIFY"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-02"]
+    }
+  ]
+}

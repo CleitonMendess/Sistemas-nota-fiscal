@@ -84,13 +84,13 @@ export const HELP_GUIDES: HelpGuide[] = [
   {
     id: 'envio-individual-lote',
     title: 'Enviar 1 nota ou várias notas em lote (PDF / XML)',
-    summary: 'Como importar arquivos XML da NF-e ou PDF da DANFE, inclusive PDFs escaneados via OCR.',
+    summary: 'Como importar arquivos XML da NF-e ou PDF da DANFE, inclusive PDFs escaneados ou fotos.',
     category: 'envio',
     roles: 'ALL',
     steps: [
       {
         title: 'Acesse Registrar Nota',
-        description: 'No menu lateral, clique em Registrar Nota (/notas/nova) e depois no botão Importar NF-e (XML / PDF).',
+        description: 'No menu lateral, clique em Registrar Nota e depois no botão Importar NF-e (XML / PDF).',
       },
       {
         title: 'Selecione 1 ou vários arquivos',
@@ -98,8 +98,8 @@ export const HELP_GUIDES: HelpGuide[] = [
         tip: 'Você pode misturar XML e PDF na mesma seleção (máx. 10 MB por arquivo e 50 MB por lote).',
       },
       {
-        title: 'Leitura automática + OCR (Tesseract)',
-        description: 'PDFs digitais são lidos instantaneamente. Se o PDF for escaneado (imagem), o sistema aciona o Tesseract OCR automaticamente.',
+        title: 'Leitura automática dos documentos',
+        description: 'PDFs digitais e XMLs são lidos instantaneamente. Se o PDF for escaneado ou foto, o sistema lê os dados automaticamente.',
       },
       {
         title: 'Confira o resultado e abra as notas',
@@ -136,8 +136,8 @@ export const HELP_GUIDES: HelpGuide[] = [
     roles: 'ADMIN',
     steps: [
       {
-        title: 'Conferir a nota (Gestor)',
-        description: 'Usuários ADMIN marcados como Gestor podem registrar a conferência formal com observação na tela /notas/[id].',
+        title: 'Conferir a nota (Coordenação OPME)',
+        description: 'Usuários da coordenação marcados como Gestor podem registrar a conferência formal com observação no detalhe da nota.',
       },
       {
         title: 'Aprazar ou colocar Em Análise',
@@ -157,12 +157,12 @@ export const HELP_GUIDES: HelpGuide[] = [
     roles: 'ADMIN',
     steps: [
       {
-        title: 'Gerencie Fornecedores em /empresas',
-        description: 'Cadastre CNPJ válido e Razão Social. Ao importar PDF/XML com CNPJ inédito, o fornecedor também pode ser cadastrado automaticamente.',
+        title: 'Gerencie Fornecedores',
+        description: 'No menu Fornecedores, cadastre CNPJ válido e Razão Social. Ao importar PDF/XML com CNPJ inédito, o fornecedor também pode ser cadastrado automaticamente.',
       },
       {
-        title: 'Crie acessos em /usuarios',
-        description: 'Vincule usuários FORNECEDOR à sua empresa correspondente. Para ADMIN que valida notas, ative a opção Gestor.',
+        title: 'Crie acessos em Usuários',
+        description: 'Vincule usuários de fornecedor à sua empresa correspondente. Para a equipe OPME que valida notas, ative a opção Gestor.',
       },
       {
         title: 'Ative ou inative sem perder histórico',
@@ -178,8 +178,8 @@ export const HELP_GUIDES: HelpGuide[] = [
     roles: 'ALL',
     steps: [
       {
-        title: 'Cifragem em repouso',
-        description: 'Dados sensíveis como nome do paciente são cifrados no servidor (AES-256-GCM) e mascarados em listagens.',
+        title: 'Proteção de dados sensíveis',
+        description: 'Dados sensíveis como nome do paciente são protegidos por criptografia e mascarados em listagens.',
       },
       {
         title: 'Isolamento por empresa',
@@ -204,9 +204,9 @@ export const HELP_FAQS: HelpFaqItem[] = [
   {
     id: 'faq-pdf-escaneado',
     question: 'O sistema consegue ler PDF escaneado (foto/imagem da DANFE)?',
-    answer: 'Sim. Quando o PDF não possui camada de texto legível, o servidor executa automaticamente o Tesseract OCR em português para extrair os campos fiscais e clínicos.',
+    answer: 'Sim. Mesmo quando o PDF é uma foto ou imagem escaneada, o sistema realiza a leitura automática dos dados fiscais e clínicos.',
     roles: 'ALL',
-    tags: ['ocr', 'tesseract', 'escaneado', 'imagem', 'pdf', 'danfe'],
+    tags: ['escaneado', 'imagem', 'foto', 'pdf', 'danfe'],
   },
   {
     id: 'faq-duplicada',
@@ -231,17 +231,17 @@ export const HELP_FAQS: HelpFaqItem[] = [
   },
   {
     id: 'faq-excluir-admin',
-    question: 'Ao excluir uma nota como ADMIN, os dados somem do banco?',
-    answer: 'Não. A exclusão é lógica (soft-delete) e exige um motivo. A nota deixa de aparecer nas listagens ativas, mas permanece auditável.',
+    question: 'Ao excluir uma nota, os dados somem do histórico?',
+    answer: 'Não. A exclusão é segura e exige um motivo. A nota deixa de aparecer nas listagens ativas, mas permanece registrada no histórico de auditoria.',
     roles: 'ADMIN',
-    tags: ['excluir', 'soft-delete', 'auditoria', 'admin'],
+    tags: ['excluir', 'auditoria', 'historico'],
   },
   {
     id: 'faq-cadastrar-usuarios',
     question: 'Como cadastrar usuários e definir quem é Gestor?',
-    answer: 'Acesse o menu Configurações/Usuários (/usuarios), clique em Novo Usuário, escolha o perfil (ADMIN ou FORNECEDOR) e marque a opção Gestor quando aplicável.',
+    answer: 'Acesse o menu Perfil, Configurações & Usuários, clique em Novo Usuário, escolha o perfil (Equipe OPME ou Fornecedor) e marque a opção Gestor quando aplicável.',
     roles: 'ADMIN',
-    tags: ['cadastrar', 'usuarios', 'gestor', 'fornecedor', 'admin'],
+    tags: ['cadastrar', 'usuarios', 'gestor', 'fornecedor'],
   },
 ];
 
@@ -294,7 +294,7 @@ const CONTEXTUAL_HELP: ContextualHelpEntry[] = [
     title: 'Registrar Nota (Individual ou Lote)',
     tips: [
       'Clique em Importar NF-e (XML / PDF) e selecione 1 arquivo (formulário) ou até 20 arquivos juntos (fila de lote).',
-      'PDFs escaneados são lidos automaticamente via OCR (Tesseract).',
+      'PDFs escaneados ou fotos são lidos automaticamente pelo sistema.',
       'Se algum arquivo do lote falhar ou já existir, os demais continuam sendo importados normalmente.',
     ],
     relatedGuideId: 'envio-individual-lote',
@@ -340,8 +340,8 @@ const CONTEXTUAL_HELP: ContextualHelpEntry[] = [
     routePrefix: '/usuarios',
     title: 'Gestão de Usuários',
     tips: [
-      'Usuários FORNECEDOR precisam estar vinculados a uma empresa fornecedora ativa.',
-      'Ative a opção Gestor em usuários ADMIN responsáveis pela conferência das notas.',
+      'Usuários de fornecedor precisam estar vinculados a uma empresa fornecedora ativa.',
+      'Ative a opção Gestor para membros da equipe OPME responsáveis pela conferência das notas.',
     ],
     relatedGuideId: 'empresas-usuarios-admin',
   },

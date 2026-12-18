@@ -18,7 +18,7 @@ import { triggerOnboardingTour } from '@/components/ajuda/OnboardingTour';
 import { useAuth } from '@/contexts/AuthContext';
 import { searchHelpContent, STATUS_LEGEND, UserRole } from '@/lib/help-content';
 
-const SUGGESTED_TERMS = ['lote', 'OCR', 'rejeitada', 'paga', 'duplicada'];
+const SUGGESTED_TERMS = ['lote', 'escaneado', 'rejeitada', 'paga', 'duplicada'];
 
 export default function AjudaPage() {
   const { user } = useAuth();
@@ -80,7 +80,7 @@ export default function AjudaPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar por assunto (ex.: lote, OCR, rejeitada, glosa, PDF)..."
+              placeholder="Buscar por assunto (ex.: lote, escaneado, rejeitada, duplicada, PDF)..."
               className="w-full rounded-lg border border-[#2A2C32] bg-[#141517] py-2 pl-9 pr-9 text-sm text-[#F3F4F6] placeholder-[#7C818B] focus:border-[#2A6F68] focus:outline-none"
             />
             {query && (
@@ -141,7 +141,7 @@ export default function AjudaPage() {
               Nenhum tópico encontrado para &ldquo;{query}&rdquo;
             </p>
             <p className="mt-1 text-xs text-[#9CA1AA]">
-              Tente buscar por termos como lote, OCR, PDF, rejeitada ou duplicada.
+              Tente buscar por termos como lote, escaneado, PDF, rejeitada ou duplicada.
             </p>
             <button
               type="button"
@@ -240,7 +240,7 @@ export default function AjudaPage() {
         <div className="flex items-center gap-2 rounded-xl border border-[#25272B] bg-[#141517] px-4 py-3 text-xs text-[#9CA1AA]">
           <ShieldCheck className="h-4 w-4 shrink-0 text-[#5EA89E]" />
           <span>
-            Conformidade LGPD: dados clínicos das notas são cifrados e auditados. Nunca compartilhe
+            Conformidade LGPD: dados clínicos das notas são protegidos por criptografia e auditados. Nunca compartilhe
             senhas de acesso.
           </span>
         </div>

@@ -34,8 +34,8 @@ describe('help-content (Spec 007)', () => {
     const resRejeicaoSemAcento = searchHelpContent('rejeicao', 'ADMIN');
     expect(resRejeicaoSemAcento.guides.length + resRejeicaoSemAcento.faqs.length).toBeGreaterThan(0);
 
-    const resOcr = searchHelpContent('OCR', 'FORNECEDOR');
-    expect(resOcr.guides.length + resOcr.faqs.length).toBeGreaterThan(0);
+    const resEscaneado = searchHelpContent('escaneado', 'FORNECEDOR');
+    expect(resEscaneado.guides.length + resEscaneado.faqs.length).toBeGreaterThan(0);
 
     // FORNECEDOR não encontra itens exclusivos de ADMIN na busca
     const resAdminOnly = searchHelpContent('cadastrar usuarios', 'FORNECEDOR');
