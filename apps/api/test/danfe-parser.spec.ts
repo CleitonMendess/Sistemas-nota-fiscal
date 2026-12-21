@@ -214,4 +214,42 @@ DIRETOR SUL Municipio: PALMAS UF: TO País: Brasil
       valorTotal: '5378.40',
     });
   });
+
+  it('extracts items from stacked DANFE layout (Serprotec format)', () => {
+    const parser = new DanfePdfParserService();
+    const items = parser.extractItemsFromText(`
+DADOS DO PRODUTO / SERVIÇO
+CÓDIGODESCRIÇÃOVALORES E IMPOSTOS
+13330FGZE3515R FIO GUIA ZEBRA ENDOSURG
+(PONTA RETA 0,035 X 1.500)
+CSTCFOPUNIDQUANTBASE CÁLC. (R$)VALOR UNIT. (R$)
+04005102UN2,00000,00800,00
+NCMVALOR ICMS (R$)ICMS (%)VALOR IPI (R$)IPI (%)VALOR TOTAL (R$)
+901839290,000,000,000,001.600,00
+15131KIT GRID BLOCK BBT 21G X 100MM BIOBAST
+CSTCFOPUNIDQUANTBASE CÁLC. (R$)VALOR UNIT. (R$)
+04005102UN1,00000,00950,00
+NCMVALOR ICMS (R$)ICMS (%)VALOR IPI (R$)IPI (%)VALOR TOTAL (R$)
+901832190,000,000,000,00950,00
+Cliente: (914) HOSPITAL PALMAS MEDICAL LTDA
+    `);
+
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      codigo: '13330FGZE3515R',
+      descricao: 'FIO GUIA ZEBRA ENDOSURG (PONTA RETA 0,035 X 1.500)',
+      unidade: 'UN',
+      quantidade: 2,
+      valorUnitario: '800.00',
+      valorTotal: '1600.00',
+    });
+    expect(items[1]).toMatchObject({
+      codigo: '15131',
+      descricao: 'KIT GRID BLOCK BBT 21G X 100MM BIOBAST',
+      unidade: 'UN',
+      quantidade: 1,
+      valorUnitario: '950.00',
+      valorTotal: '950.00',
+    });
+  });
 });

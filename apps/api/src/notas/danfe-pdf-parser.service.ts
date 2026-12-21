@@ -711,6 +711,12 @@ export class DanfePdfParserService {
       return { codigo: dashCode[1], descricao: dashCode[2].trim() };
     }
 
+    // Caso 2a: código numérico colado em referência/SKU alfanumérico (ex: "13330FGZE3515R FIO GUIA...", "12255WFS-272-SB FIBRA...")
+    const gluedCodeAndSku = text.match(/^(\d{4,14}[A-Z][A-Z0-9-]*\d[A-Z0-9-]*)\s+(.+)$/);
+    if (gluedCodeAndSku && /[A-Za-zÀ-Úà-ú]{2,}/.test(gluedCodeAndSku[2])) {
+      return { codigo: gluedCodeAndSku[1], descricao: gluedCodeAndSku[2].trim() };
+    }
+
     // Caso 2: código numérico colado na descrição sem espaço (ex: "0055662CABO...", "0112348REVERE-CONECTOR...", "0121231PB FLUSHTOUCH...")
     const gluedNumeric = text.match(/^(\d{5,14})([A-ZÀ-Ú]{2,}[\s\S]*)$/);
     if (gluedNumeric) {
@@ -777,6 +783,59 @@ export class DanfePdfParserService {
         if (!prev) break;
         if (fiscalRe.test(prev)) break;
         if (headerNoiseRe.test(prev) || clinicalOrBankNoiseRe.test(prev)) break;
+        contextLines.unshift(prev);
+      }
+
+      const joined = contextLines.join(' ').replace(/\s+/g, ' ').trim();
+      const anvisaMatch =
+        joined.match(/(?:Cod\.?\s*Anvisa|Reg\.?\s*(?:MS|Anvisa)|Anvisa)\s*[:.]?\s*(\d{8,15})/i) ||
+        joined.match(/\(\s*ANVISA\s*[:.]?\s*(\d{8,15})\s*\)/i);
+      const anvisa = anvisaMatch ? anvisaMatch[1] : undefined;
+
+      const cleanedDesc = this.cleanMaterialDescription(joined);
+      const { codigo, descricao } = this.splitLeadingCode(cleanedDesc);
+
+      items.push({
+        ...(codigo ? { codigo } : {}),
+        descricao: descricao.slice(0, 180),
+        ...(anvisa ? { anvisa } : {}),
+        unidade,
+        quantidade,
+        ...(valorUnitario ? { valorUnitario } : {}),
+        ...(valorTotal ? { valorTotal } : {}),
+      });
+    }
+
+    if (items.length > 0) return items;
+
+    // Fallback para DANFEs com layout empilhado (ex.: Serprotec), onde CST/CFOP/UNID/QUANT/BASE/VALOR UNIT
+    // ficam em uma linha e NCM/ICMS/IPI/VALOR TOTAL em outra linha logo abaixo da descrição.
+    const stackedHeader1Re = /^CST\s*CFOP\s*UNID\s*QUANT\s*BASE\s*C[ÁA]LC/i;
+    const stackedRow1Re =
+      /^(\d{3,4})\s*(\d{4})\s*([A-Z]{2,4})\s*(\d[\d.]*,\d{1,4})\s*(\d[\d.]*,\d{2})\s*(\d[\d.]*,\d{2,4})$/i;
+    const stackedHeader2Re = /^NCM\s*VALOR\s*ICMS/i;
+    const stackedRow2Re =
+      /^(\d{8})\s*(\d[\d.]*,\d{2})\s*(\d[\d.]*,\d{2})\s*(\d[\d.]*,\d{2})\s*(\d[\d.]*,\d{2})\s*(\d[\d.]*,\d{2})$/;
+
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!stackedHeader1Re.test(lines[i])) continue;
+      const m1 = (lines[i + 1] || '').match(stackedRow1Re);
+      if (!m1) continue;
+      const m2 = stackedHeader2Re.test(lines[i + 2] || '')
+        ? (lines[i + 3] || '').match(stackedRow2Re)
+        : null;
+
+      const unidade = m1[3];
+      const quantidade = this.parseBrQty(m1[4]);
+      const valorUnitario = this.parseBrMoney(m1[6]);
+      const valorTotal = m2 ? this.parseBrMoney(m2[6]) : undefined;
+
+      const contextLines: string[] = [];
+      for (let j = i - 1; j >= Math.max(0, i - 6); j -= 1) {
+        const prev = lines[j];
+        if (!prev) break;
+        if (stackedRow2Re.test(prev) || stackedRow1Re.test(prev) || stackedHeader2Re.test(prev)) break;
+        if (headerNoiseRe.test(prev) || clinicalOrBankNoiseRe.test(prev) || /^Cliente\s*:/i.test(prev)) break;
         contextLines.unshift(prev);
       }
 
