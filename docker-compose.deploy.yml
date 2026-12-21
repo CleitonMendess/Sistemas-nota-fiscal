@@ -39,6 +39,8 @@ services:
       AUDIT_IP_PEPPER: ${AUDIT_IP_PEPPER:?Configure AUDIT_IP_PEPPER}
       PHI_ENCRYPTION_KEY_VERSION: ${PHI_ENCRYPTION_KEY_VERSION:-v1}
       PHI_ENCRYPTION_KEYS: ${PHI_ENCRYPTION_KEYS:?Configure PHI_ENCRYPTION_KEYS}
+      GITHUB_DEPLOY_DISPATCH_TOKEN: ${GITHUB_DEPLOY_DISPATCH_TOKEN:-}
+      GITHUB_DEPLOY_REPO: ${GITHUB_DEPLOY_REPO:-CleitonMendess/Sistemas-nota-fiscal}
     volumes:
       - opme_uploads_data:/app/apps/api/uploads
     depends_on:
