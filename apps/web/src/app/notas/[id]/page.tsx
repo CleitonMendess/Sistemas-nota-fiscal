@@ -113,13 +113,72 @@ interface ObservacaoResumo {
   autor: { id: string; nome: string; perfil: string };
 }
 
-const ACAO_LABELS: Record<string, string> = {
-  NOTA_CRIADA: 'Nota registrada',
-  NOTA_EDITADA: 'Dados atualizados',
-  NOTA_REENVIADA: 'Corrigida e reenviada',
-  STATUS_ALTERADO: 'Status alterado',
-  NOTA_CONFERIDA_GESTOR: 'Conferida',
+const ACAO_META: Record<string, { label: string; dotCls: string; badgeCls: string }> = {
+  NOTA_CRIADA: {
+    label: 'Nota registrada',
+    dotCls: 'bg-emerald-500 ring-emerald-500/20',
+    badgeCls: 'border-emerald-800/50 bg-emerald-950/35 text-emerald-300',
+  },
+  NOTA_EDITADA: {
+    label: 'Dados atualizados',
+    dotCls: 'bg-sky-400 ring-sky-400/20',
+    badgeCls: 'border-sky-800/50 bg-sky-950/35 text-sky-300',
+  },
+  NOTA_REENVIADA: {
+    label: 'Corrigida e reenviada',
+    dotCls: 'bg-indigo-400 ring-indigo-400/20',
+    badgeCls: 'border-indigo-800/50 bg-indigo-950/35 text-indigo-300',
+  },
+  STATUS_ALTERADO: {
+    label: 'Status alterado',
+    dotCls: 'bg-[#5EA89E] ring-[#5EA89E]/20',
+    badgeCls: 'border-[#2A6F68]/60 bg-[#162927] text-[#7AC4BA]',
+  },
+  NOTA_CONFERIDA_GESTOR: {
+    label: 'Nota conferida',
+    dotCls: 'bg-emerald-400 ring-emerald-400/20',
+    badgeCls: 'border-emerald-800/50 bg-emerald-950/35 text-emerald-300',
+  },
+  NOTA_OBSERVACAO_CRIADA: {
+    label: 'Comentário adicionado',
+    dotCls: 'bg-amber-400 ring-amber-400/20',
+    badgeCls: 'border-amber-800/50 bg-amber-950/35 text-amber-300',
+  },
+  NOTA_EXCLUIDA: {
+    label: 'Nota excluída',
+    dotCls: 'bg-rose-500 ring-rose-500/20',
+    badgeCls: 'border-rose-800/50 bg-rose-950/35 text-rose-300',
+  },
+  NOTA_INSERCAO_REGISTRO: {
+    label: 'Nota inserida',
+    dotCls: 'bg-emerald-500 ring-emerald-500/20',
+    badgeCls: 'border-emerald-800/50 bg-emerald-950/35 text-emerald-300',
+  },
+  NOTA_ATENDIMENTO_CLASSIFICACAO_EDITADA: {
+    label: 'Atendimento e classificação editados',
+    dotCls: 'bg-[#5EA89E] ring-[#5EA89E]/20',
+    badgeCls: 'border-[#2A6F68]/60 bg-[#162927] text-[#7AC4BA]',
+  },
+  NOTA_SENSIVEL_ACESSADA: {
+    label: 'Dados clínicos consultados',
+    dotCls: 'bg-slate-400 ring-slate-400/20',
+    badgeCls: 'border-[#2E3138] bg-[#1D1F24] text-[#9CA1AA]',
+  },
 };
+
+function getAcaoMeta(acao: string) {
+  const known = ACAO_META[acao];
+  if (known) return known;
+  const humanized = acao
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/^\w/, (c) => c.toUpperCase());
+  return {
+    label: humanized,
+    dotCls: 'bg-[#6E737D] ring-[#6E737D]/20',
+    badgeCls: 'border-[#2E3138] bg-[#1D1F24] text-[#9CA1AA]',
+  };
+}
 
 export default function NotaDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -962,140 +1021,181 @@ export default function NotaDetailPage() {
               </div>
             </div>
 
-            {/* Coluna direita: Histórico de status + Histórico separado de inserção/edição */}
-            <div className="space-y-5">
-              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
-                <div className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
-                  <History className="h-3.5 w-3.5" />
-                  Histórico
+            {/* Coluna direita: Histórico da nota + Registro de inserção e edições */}
+            <div className="space-y-4">
+              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5 shadow-[0_2px_10px_rgba(0,0,0,0.22)]">
+                <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#25272B] pb-3">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#9CA1AA] drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
+                    <History className="h-3.5 w-3.5 text-[#5EA89E]" />
+                    Histórico da nota
+                  </div>
+                  <span className="rounded-full border border-[#2A2C32] bg-[#131416] px-2 py-0.5 text-[10px] font-medium text-[#7C818B]">
+                    {history.length} evento{history.length === 1 ? '' : 's'}
+                  </span>
                 </div>
-              {history.length === 0 ? (
-                <p className="text-xs text-[#7C818B]">Nenhum evento registrado.</p>
-              ) : (
-                <ol className="space-y-4">
-                  {history.map((h) => (
-                    <li key={h.id} className="border-l border-[#2A2C32] pl-3 text-xs">
-                      <div className="font-medium text-[#E6E7EA]">
-                        {ACAO_LABELS[h.acao] || h.acao}
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[#7C818B]">
-                        {h.usuario.perfil === 'ADMIN' && (
-                          <AdminAvatar
-                            userId={h.usuario.id}
-                            nome={h.usuario.nome}
-                            avatarId={
-                              h.usuario.id === user?.id
-                                ? user?.preferenciasUi?.avatarId
-                                : undefined
-                            }
-                            isGestor={h.usuario.isGestor}
-                            size="xs"
+                {history.length === 0 ? (
+                  <p className="text-xs text-[#7C818B]">Nenhum evento registrado.</p>
+                ) : (
+                  <ol className="relative space-y-4 pl-5 before:absolute before:bottom-1 before:left-[5px] before:top-1.5 before:w-px before:bg-[#2A2C32]">
+                    {history.map((h) => {
+                      const meta = getAcaoMeta(h.acao);
+                      return (
+                        <li key={h.id} className="relative text-xs">
+                          <span
+                            aria-hidden="true"
+                            className={`absolute -left-5 top-1 h-2.5 w-2.5 rounded-full ring-4 ${meta.dotCls}`}
                           />
-                        )}
-                        <span>
-                          {h.usuario.nome} ·{' '}
-                          {new Date(h.criadoEm).toLocaleString('pt-BR', {
-                            timeZone: 'America/Sao_Paulo',
-                          })}
-                        </span>
-                      </div>
-                      {typeof h.detalhe?.de === 'string' && typeof h.detalhe?.para === 'string' && (
-                        <div className="mt-1 text-[#9CA1AA]">
-                          {STATUS_LABELS[h.detalhe.de] ?? h.detalhe.de} →{' '}
-                          <strong className="text-[#E6E7EA]">
-                            {STATUS_LABELS[h.detalhe.para] ?? h.detalhe.para}
-                          </strong>
-                        </div>
-                      )}
-                      {typeof h.detalhe?.dataPrevisaoPagamento === 'string' && (
-                        <div className="mt-1 text-indigo-300">
-                          Previsão: {formatDateBr(h.detalhe.dataPrevisaoPagamento)}
-                        </div>
-                      )}
-                      {typeof h.detalhe?.motivoGlosa === 'string' && (
-                        <div className="mt-1 text-amber-300">
-                          Ref./Análise: {h.detalhe.motivoGlosa}
-                        </div>
-                      )}
-                      {typeof h.detalhe?.motivoRejeicao === 'string' && (
-                        <div className="mt-1 text-rose-300">
-                          Motivo: {h.detalhe.motivoRejeicao}
-                        </div>
-                      )}
-                      {typeof h.detalhe?.conferidoObservacao === 'string' && (
-                        <div className="mt-1 text-[#7CC4BA]">
-                          Obs.: {h.detalhe.conferidoObservacao}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              )}
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="font-semibold text-[#F1F2F4]">{meta.label}</span>
+                            <span className="text-[10px] tabular-nums text-[#7C818B]">
+                              {new Date(h.criadoEm).toLocaleString('pt-BR', {
+                                timeZone: 'America/Sao_Paulo',
+                              })}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8E939E]">
+                            {h.usuario.perfil === 'ADMIN' && (
+                              <AdminAvatar
+                                userId={h.usuario.id}
+                                nome={h.usuario.nome}
+                                avatarId={
+                                  h.usuario.id === user?.id
+                                    ? user?.preferenciasUi?.avatarId
+                                    : undefined
+                                }
+                                isGestor={h.usuario.isGestor}
+                                size="xs"
+                              />
+                            )}
+                            <span className="font-medium text-[#B8BCC6]">{h.usuario.nome}</span>
+                            <span className="rounded border border-[#2A2C32] bg-[#131416] px-1.5 py-0.5 text-[10px] text-[#7C818B]">
+                              {h.usuario.perfil === 'ADMIN' ? 'Equipe' : 'Fornecedor'}
+                            </span>
+                          </div>
+                          {typeof h.detalhe?.de === 'string' && typeof h.detalhe?.para === 'string' && (
+                            <div className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[#2A2C32] bg-[#131416] px-2 py-1 text-[11px]">
+                              <span className="text-[#9CA1AA]">
+                                {STATUS_LABELS[h.detalhe.de] ?? h.detalhe.de}
+                              </span>
+                              <span className="text-[#5E636E]">→</span>
+                              <strong className="font-semibold text-[#F1F2F4]">
+                                {STATUS_LABELS[h.detalhe.para] ?? h.detalhe.para}
+                              </strong>
+                            </div>
+                          )}
+                          {typeof h.detalhe?.preview === 'string' && h.detalhe.preview && (
+                            <p className="mt-1.5 rounded-md border border-amber-900/40 bg-amber-950/20 px-2.5 py-1.5 text-[11px] text-amber-200/90">
+                              &ldquo;{h.detalhe.preview}&rdquo;
+                            </p>
+                          )}
+                          {typeof h.detalhe?.dataPrevisaoPagamento === 'string' && (
+                            <div className="mt-1 text-[11px] text-indigo-300">
+                              Previsão de pagamento: {formatDateBr(h.detalhe.dataPrevisaoPagamento)}
+                            </div>
+                          )}
+                          {typeof h.detalhe?.motivoGlosa === 'string' && (
+                            <div className="mt-1 text-[11px] text-amber-300">
+                              Análise: {h.detalhe.motivoGlosa}
+                            </div>
+                          )}
+                          {typeof h.detalhe?.motivoRejeicao === 'string' && (
+                            <div className="mt-1 text-[11px] text-rose-300">
+                              Motivo: {h.detalhe.motivoRejeicao}
+                            </div>
+                          )}
+                          {typeof h.detalhe?.conferidoObservacao === 'string' && (
+                            <div className="mt-1 text-[11px] text-[#7CC4BA]">
+                              Obs.: {h.detalhe.conferidoObservacao}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
               </div>
 
-              {/* Histórico separado: Inserção & Edições de Atendimento / Repasse·Venda */}
-              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
-                <div className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
-                  <History className="h-3.5 w-3.5 text-[#5EA89E]" />
-                  Inserção &amp; Edições (Atendimento / Repasse·Venda)
+              {/* Registro de inserção e edições (Atendimento / Classificação) */}
+              <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5 shadow-[0_2px_10px_rgba(0,0,0,0.22)]">
+                <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#25272B] pb-3">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#9CA1AA] drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
+                    <History className="h-3.5 w-3.5 text-[#5EA89E]" />
+                    Inserção e alterações
+                  </div>
+                  <span className="rounded-full border border-[#2A2C32] bg-[#131416] px-2 py-0.5 text-[10px] font-medium text-[#7C818B]">
+                    Atendimento · Tipo
+                  </span>
                 </div>
                 {opHistory.length === 0 ? (
-                  <p className="text-xs text-[#7C818B]">Nenhum registro de inserção/edição.</p>
+                  <p className="text-xs text-[#7C818B]">Nenhum registro de inserção ou edição.</p>
                 ) : (
-                  <ol className="space-y-4">
+                  <ol className="relative space-y-4 pl-5 before:absolute before:bottom-1 before:left-[5px] before:top-1.5 before:w-px before:bg-[#2A6F68]/40">
                     {opHistory.map((h) => {
                       const fmtClass = (v: unknown) =>
                         v === 'REPASSE' ? 'Repasse' : v === 'VENDA' ? 'Venda' : 'Não informado';
+                      const meta = getAcaoMeta(h.acao);
                       return (
-                        <li key={h.id} className="border-l border-[#2A6F68]/50 pl-3 text-xs">
-                          <div className="font-medium text-[#E6E7EA]">
-                            {h.acao === 'NOTA_INSERCAO_REGISTRO'
-                              ? 'Nota inserida'
-                              : 'Atendimento / Classificação editada'}
+                        <li key={h.id} className="relative text-xs">
+                          <span
+                            aria-hidden="true"
+                            className={`absolute -left-5 top-1 h-2.5 w-2.5 rounded-full ring-4 ${meta.dotCls}`}
+                          />
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="font-semibold text-[#F1F2F4]">{meta.label}</span>
+                            <span className="text-[10px] tabular-nums text-[#7C818B]">
+                              {new Date(h.criadoEm).toLocaleString('pt-BR', {
+                                timeZone: 'America/Sao_Paulo',
+                              })}
+                            </span>
                           </div>
-                          <div className="mt-0.5 text-[#7C818B]">
-                            {h.usuario.nome} ({h.usuario.perfil === 'ADMIN' ? 'Admin' : 'Fornecedor'}) ·{' '}
-                            {new Date(h.criadoEm).toLocaleString('pt-BR', {
-                              timeZone: 'America/Sao_Paulo',
-                            })}
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8E939E]">
+                            <span className="font-medium text-[#B8BCC6]">{h.usuario.nome}</span>
+                            <span className="rounded border border-[#2A2C32] bg-[#131416] px-1.5 py-0.5 text-[10px] text-[#7C818B]">
+                              {h.usuario.perfil === 'ADMIN' ? 'Equipe' : 'Fornecedor'}
+                            </span>
                           </div>
                           {h.acao === 'NOTA_INSERCAO_REGISTRO' ? (
-                            <div className="mt-1 space-y-0.5 text-[#9CA1AA]">
-                              <div>
-                                Atendimento:{' '}
+                            <div className="mt-1.5 grid gap-1 rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-[11px] text-[#9CA1AA]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span>Atendimento</span>
                                 <strong className="font-mono text-[#E6E7EA]">
                                   {typeof h.detalhe?.atendimentoCodigo === 'string' && h.detalhe.atendimentoCodigo
                                     ? h.detalhe.atendimentoCodigo
                                     : '—'}
                                 </strong>
                               </div>
-                              <div>
-                                Classificação:{' '}
+                              <div className="flex items-center justify-between gap-2">
+                                <span>Classificação</span>
                                 <strong className="text-[#E6E7EA]">
                                   {fmtClass(h.detalhe?.classificacaoNota)}
                                 </strong>
                               </div>
                             </div>
                           ) : (
-                            <div className="mt-1 space-y-0.5 text-[#9CA1AA]">
+                            <div className="mt-1.5 grid gap-1 rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-[11px] text-[#9CA1AA]">
                               {'atendimentoNovo' in (h.detalhe ?? {}) && (
-                                <div>
-                                  Atendimento:{' '}
-                                  <span className="font-mono">
-                                    {(h.detalhe?.atendimentoAnterior as string) || '—'}
-                                  </span>{' '}
-                                  →{' '}
-                                  <strong className="font-mono text-[#E6E7EA]">
-                                    {(h.detalhe?.atendimentoNovo as string) || '—'}
-                                  </strong>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span>Atendimento</span>
+                                  <span>
+                                    <span className="font-mono">
+                                      {(h.detalhe?.atendimentoAnterior as string) || '—'}
+                                    </span>{' '}
+                                    →{' '}
+                                    <strong className="font-mono text-[#E6E7EA]">
+                                      {(h.detalhe?.atendimentoNovo as string) || '—'}
+                                    </strong>
+                                  </span>
                                 </div>
                               )}
                               {'classificacaoNova' in (h.detalhe ?? {}) && (
-                                <div>
-                                  Classificação: {fmtClass(h.detalhe?.classificacaoAnterior)} →{' '}
-                                  <strong className="text-[#E6E7EA]">
-                                    {fmtClass(h.detalhe?.classificacaoNova)}
-                                  </strong>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span>Classificação</span>
+                                  <span>
+                                    {fmtClass(h.detalhe?.classificacaoAnterior)} →{' '}
+                                    <strong className="text-[#E6E7EA]">
+                                      {fmtClass(h.detalhe?.classificacaoNova)}
+                                    </strong>
+                                  </span>
                                 </div>
                               )}
                             </div>
