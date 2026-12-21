@@ -273,30 +273,34 @@ function NotasRelatorioContent() {
       <div className="mb-3 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-[#18181B] dark:text-[#F1F2F4]">
-            Notas Fiscais OPME · Relatórios
+            {user?.perfil === 'ADMIN' ? 'Notas Fiscais OPME · Relatórios' : 'Notas Fiscais OPME'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-[#8E939E]">
-            Filtre por fornecedor, período de emissão, cirurgia ou referência e gere a planilha Excel (.xlsx) ou relatório PDF
+            {user?.perfil === 'ADMIN'
+              ? 'Filtre por fornecedor, período de emissão, cirurgia ou referência e gere a planilha Excel (.xlsx) ou relatório PDF'
+              : 'Filtre por período de emissão, cirurgia, status ou referência para acompanhar suas notas fiscais'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowReports((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
-              showReports
-                ? 'border-[#18181B] bg-[#18181B] text-white dark:border-[#E6E7EA] dark:bg-[#E6E7EA] dark:text-[#111214]'
-                : 'border-[#DEDED8] bg-white text-[#18181B] hover:bg-[#FAF9F6] dark:border-[#2A2C30] dark:bg-[#18191B] dark:text-[#E6E7EA] dark:hover:bg-[#23252A]'
-            }`}
-          >
-            <FileSpreadsheet className="h-4 w-4" />
-            Relatórios ({showReports ? 'Fechar' : 'XLSX · PDF'})
-          </button>
-        </div>
+        {user?.perfil === 'ADMIN' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowReports((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
+                showReports
+                  ? 'border-[#18181B] bg-[#18181B] text-white dark:border-[#E6E7EA] dark:bg-[#E6E7EA] dark:text-[#111214]'
+                  : 'border-[#DEDED8] bg-white text-[#18181B] hover:bg-[#FAF9F6] dark:border-[#2A2C30] dark:bg-[#18191B] dark:text-[#E6E7EA] dark:hover:bg-[#23252A]'
+              }`}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Relatórios ({showReports ? 'Fechar' : 'XLSX · PDF'})
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Painel Editorial de Relatórios Numerados */}
-      {showReports && (
+      {user?.perfil === 'ADMIN' && showReports && (
         <div className="mb-3 overflow-hidden rounded-lg border border-[#E2E2DD] bg-white dark:border-[#25272B] dark:bg-[#18191B]">
           <div className="divide-y divide-[#ECECE8] dark:divide-[#25272B]">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 hover:bg-[#FAF9F6] dark:hover:bg-[#1E2024]">
