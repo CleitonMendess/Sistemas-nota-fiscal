@@ -19,6 +19,8 @@ interface JwtPayload {
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
+  private readonly lastSeenWrittenAt = new Map<string, number>();
+
   constructor(
     private readonly jwtService: JwtService,
     private readonly prisma: PrismaService,
@@ -55,12 +57,27 @@ export class JwtAuthGuard implements CanActivate {
       include: { empresa: true },
     });
 
-    if (!usuario || !usuario.ativo) {
+    if (!usuario || !usuario.ativo || usuario.removidoEm) {
       throw new AppException(
         'ACCESS_UNAVAILABLE',
         'Acesso indisponível.',
         HttpStatus.UNAUTHORIZED,
       );
+    }
+
+    // Heartbeat de presença com debounce de 60s por usuário (sem write-amplification)
+    const nowMs = Date.now();
+    const lastWrite = this.lastSeenWrittenAt.get(usuario.id) ?? 0;
+    if (nowMs - lastWrite >= 60_000) {
+      this.lastSeenWrittenAt.set(usuario.id, nowMs);
+      void this.prisma.usuario
+        .update({
+          where: { id: usuario.id },
+          data: { ultimoAcessoEm: new Date(nowMs) },
+        })
+        .catch(() => {
+          this.lastSeenWrittenAt.delete(usuario.id);
+        });
     }
 
     if (usuario.empresaId && (!usuario.empresa || !usuario.empresa.statusAtivo)) {

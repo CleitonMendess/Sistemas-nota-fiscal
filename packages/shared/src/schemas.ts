@@ -459,3 +459,96 @@ export const excluirNotaSchema = z
   })
   .strict();
 export type ExcluirNotaInput = z.infer<typeof excluirNotaSchema>;
+
+// ===== Painel Administrativo & Governança (SPEC 014) =====
+
+export const updateUsuarioSchema = z
+  .object({
+    nome: z.string().trim().min(2).max(150).optional(),
+    email: z.string().trim().email('E-mail inválido').max(255).toLowerCase().optional(),
+    perfil: z.enum([Perfil.ADMIN, Perfil.FORNECEDOR]).optional(),
+    isGestor: z.boolean().optional(),
+    ativo: z.boolean().optional(),
+    empresaId: z.string().uuid('empresaId inválido').nullable().optional(),
+    novaSenha: z
+      .string()
+      .min(8, 'A nova senha deve ter pelo menos 8 caracteres')
+      .max(128)
+      .optional(),
+  })
+  .strict();
+export type UpdateUsuarioInput = z.infer<typeof updateUsuarioSchema>;
+
+export const deleteUsuarioSchema = z
+  .object({
+    senhaAtualAdmin: z.string().min(1, 'Informe sua senha atual'),
+    motivo: z.string().trim().min(5, 'Descreva o motivo (mínimo 5 caracteres)').max(300),
+  })
+  .strict();
+export type DeleteUsuarioInput = z.infer<typeof deleteUsuarioSchema>;
+
+export const adminAuditoriaQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  usuarioId: z.string().uuid().optional(),
+  empresaId: z.string().uuid().optional(),
+  acao: z.string().trim().max(60).optional(),
+  entidade: z.enum(['NotaFiscal', 'Usuario', 'Empresa', 'Sistema', 'Auth']).optional(),
+  dataInicio: optionalIsoDate,
+  dataFim: optionalIsoDate,
+});
+export type AdminAuditoriaQuery = z.infer<typeof adminAuditoriaQuerySchema>;
+
+export const adminLogsQuerySchema = z.object({
+  level: z.enum(['INFO', 'WARN', 'ERROR']).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+export type AdminLogsQuery = z.infer<typeof adminLogsQuerySchema>;
+
+export const ADMIN_CLEANUP_OPERACOES = [
+  'EXPIRED_SESSIONS_AND_IDEMPOTENCY',
+  'READ_NOTIFICATIONS_30D',
+  'PURGE_SOFT_DELETED_NOTAS',
+  'RESET_OPERATIONAL_NOTAS',
+] as const;
+export type AdminCleanupOperacao = (typeof ADMIN_CLEANUP_OPERACOES)[number];
+
+export const adminCleanupSchema = z
+  .object({
+    operacao: z.enum(ADMIN_CLEANUP_OPERACOES),
+    senhaAtualAdmin: z.string().min(1, 'Informe sua senha atual'),
+    fraseConfirmacao: z.string().trim().min(1, 'Informe a frase de confirmação'),
+  })
+  .strict();
+export type AdminCleanupInput = z.infer<typeof adminCleanupSchema>;
+
+export const adminImpersonateSchema = z
+  .object({
+    senhaAtualAdmin: z.string().min(1, 'Informe sua senha atual'),
+    motivo: z.string().trim().min(5, 'Descreva o motivo (mínimo 5 caracteres)').max(300),
+  })
+  .strict();
+export type AdminImpersonateInput = z.infer<typeof adminImpersonateSchema>;
+
+export const adminRestartSchema = z
+  .object({
+    senhaAtualAdmin: z.string().min(1, 'Informe sua senha atual'),
+    modo: z.enum(['CLEAR_CACHE_ONLY', 'GRACEFUL_RESTART']).default('CLEAR_CACHE_ONLY'),
+  })
+  .strict();
+export type AdminRestartInput = z.infer<typeof adminRestartSchema>;
+
+export const adminDeployNonSensitiveSchema = z
+  .object({
+    senhaAtualAdmin: z.string().min(1, 'Informe sua senha atual'),
+    motivo: z.string().trim().min(5, 'Descreva o motivo (mínimo 5 caracteres)').max(300),
+  })
+  .strict();
+export type AdminDeployNonSensitiveInput = z.infer<typeof adminDeployNonSensitiveSchema>;
+
+export const adminRevogarSessoesSchema = z
+  .object({
+    motivo: z.string().trim().min(3).max(200).optional(),
+  })
+  .strict();
+export type AdminRevogarSessoesInput = z.infer<typeof adminRevogarSessoesSchema>;

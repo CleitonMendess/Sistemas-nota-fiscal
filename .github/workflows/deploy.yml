@@ -12,6 +12,15 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Modo de deploy (full ou fast-non-sensitive)'
+        required: false
+        default: 'full'
+        type: choice
+        options:
+          - full
+          - fast-non-sensitive
 
 env:
   APP_NAME: opmenfe
@@ -57,7 +66,24 @@ jobs:
             --exclude='*:Zone.Identifier' \
             -czf - . | ssh -i ~/.ssh/deploy_key "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" "mkdir -p ~/${{ env.APP_NAME }} && tar -xzf - -C ~/${{ env.APP_NAME }}"
 
-      - name: Execute infra/deploy.sh on VPS
+      - name: Execute deploy script on VPS
+        env:
+          DEPLOY_MODE: ${{ github.event.inputs.mode || 'full' }}
+          DEPLOY_TARGET_SHA: ${{ github.sha }}
         run: |
-          ssh -i ~/.ssh/deploy_key "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" \
-            "cd ~/${{ env.APP_NAME }} && bash infra/deploy.sh"
+          if [ "$DEPLOY_MODE" = "fast-non-sensitive" ]; then
+            PREV_SHA="$(ssh -i ~/.ssh/deploy_key "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" "cat ~/${{ env.APP_NAME }}/.last_deployed_sha 2>/dev/null || true")"
+            if [ -z "$PREV_SHA" ]; then
+              echo "Sem .last_deployed_sha na VPS; executando deploy completo."
+              ssh -i ~/.ssh/deploy_key "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" \
+                "cd ~/${{ env.APP_NAME }} && DEPLOY_TARGET_SHA='${DEPLOY_TARGET_SHA}' bash infra/deploy.sh"
+            else
+              CHANGED_FILES="$(git diff --name-only "$PREV_SHA"..HEAD)"
+              CHANGED_B64="$(printf '%s' "$CHANGED_FILES" | base64 -w0)"
+              ssh -i ~/.ssh/deploy_key "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" \
+                "cd ~/${{ env.APP_NAME }} && DEPLOY_TARGET_SHA='${DEPLOY_TARGET_SHA}' CHANGED_FILES=\"\$(printf '%s' '${CHANGED_B64}' | base64 -d)\" bash infra/deploy-fast.sh"
+            fi
+          else
+            ssh -i ~/.ssh/deploy_key "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" \
+              "cd ~/${{ env.APP_NAME }} && DEPLOY_TARGET_SHA='${DEPLOY_TARGET_SHA}' bash infra/deploy.sh"
+          fi

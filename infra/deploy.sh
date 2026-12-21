@@ -119,4 +119,10 @@ if [ "$http_code" != "200" ]; then
   exit 1
 fi
 
+if [ -n "${DEPLOY_TARGET_SHA:-}" ]; then
+  printf '%s\n' "$DEPLOY_TARGET_SHA" > .last_deployed_sha
+elif [ -d .git ]; then
+  git rev-parse HEAD > .last_deployed_sha
+fi
+
 echo "Deploy concluído com sucesso em https://jpsys.duckdns.org/opmenfe"

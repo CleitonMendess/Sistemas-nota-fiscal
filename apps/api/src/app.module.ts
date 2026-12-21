@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { EmpresasModule } from './empresas/empresas.module';
@@ -12,6 +13,7 @@ import { UsuariosModule } from './usuarios/usuarios.module';
   imports: [
     PrismaModule,
     AuthModule,
+    AdminModule,
     EmpresasModule,
     UsuariosModule,
     NotasModule,

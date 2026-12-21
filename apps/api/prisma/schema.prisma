@@ -58,6 +58,8 @@ model Usuario {
   perfil           Perfil
   isGestor         Boolean              @default(false) @map("is_gestor")
   ativo            Boolean              @default(true)
+  removidoEm       DateTime?            @map("removido_em")
+  ultimoAcessoEm   DateTime?            @map("ultimo_acesso_em")
   preferenciasUi   Json?                @map("preferencias_ui")
   empresa          Empresa?             @relation(fields: [empresaId], references: [id], onDelete: Restrict)
   empresaId        String?              @map("empresa_id")
@@ -69,6 +71,8 @@ model Usuario {
   observacoes      NotaObservacao[]     @relation("ObservacoesDoAutor")
   notificacoes     Notificacao[]        @relation("NotificacoesDoDestinatario")
 
+  @@index([removidoEm])
+  @@index([ultimoAcessoEm])
   @@map("usuarios")
 }
 
@@ -145,6 +149,8 @@ model Auditoria {
 
   @@index([entidade, entidadeId])
   @@index([empresaId])
+  @@index([usuarioId, criadoEm(sort: Desc)])
+  @@index([criadoEm(sort: Desc)])
   @@map("auditoria")
 }
 
@@ -186,6 +192,7 @@ model SessaoAutenticacao {
   tokenHash         String    @unique @map("token_hash") @db.VarChar(64)
   expiresAt         DateTime  @map("expires_at")
   absoluteExpiresAt DateTime  @map("absolute_expires_at")
+  ultimoUsoEm       DateTime? @default(now()) @map("ultimo_uso_em")
   revokedAt         DateTime? @map("revoked_at")
   criadoEm          DateTime  @default(now()) @map("created_at")
 

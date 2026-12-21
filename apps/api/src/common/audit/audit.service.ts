@@ -35,6 +35,14 @@ const ALLOWED_DETALHE_KEYS = new Set([
   'serieNfe',
   'numeroNfe',
   'versao',
+  'operacao',
+  'removidos',
+  'modo',
+  'motivo',
+  'targetPerfil',
+  'sessoesRevogadas',
+  'camposEditados',
+  'senhaRedefinida',
 ]);
 
 @Injectable()

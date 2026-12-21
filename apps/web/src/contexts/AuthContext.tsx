@@ -12,9 +12,12 @@ import {
 interface AuthContextValue {
   user: SessionUser | null;
   loading: boolean;
+  impersonatedBy: string | null;
   login: (email: string, senha: string) => Promise<SessionUser>;
   logout: () => Promise<void>;
   savePreferences: (prefs: UserUiPreferences) => Promise<void>;
+  startImpersonation: (token: string, targetUser: SessionUser, adminId: string) => void;
+  stopImpersonation: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -22,6 +25,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [impersonatedBy, setImpersonatedBy] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -44,6 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       skipAuth: true,
     });
     setAccessToken(res.token);
+    setImpersonatedBy(null);
     setUser(res.usuario);
     return res.usuario;
   }, []);
@@ -53,6 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await apiFetch('/auth/logout', { method: 'POST' });
     } finally {
       setAccessToken(null);
+      setImpersonatedBy(null);
       setUser(null);
     }
   }, []);
@@ -65,8 +71,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser((prev) => (prev ? { ...prev, preferenciasUi: res.preferenciasUi } : prev));
   }, []);
 
+  const startImpersonation = useCallback(
+    (token: string, targetUser: SessionUser, adminId: string) => {
+      setAccessToken(token);
+      setImpersonatedBy(adminId);
+      setUser(targetUser);
+    },
+    [],
+  );
+
+  const stopImpersonation = useCallback(async () => {
+    const adminUser = await refreshSession();
+    setImpersonatedBy(null);
+    setUser(adminUser);
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, savePreferences }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        impersonatedBy,
+        login,
+        logout,
+        savePreferences,
+        startImpersonation,
+        stopImpersonation,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

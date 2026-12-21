@@ -16,6 +16,7 @@ import {
   PlusCircle,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -185,7 +186,7 @@ function NotificationBell({
 }
 
 export function AppShell({ children, requiredRole }: AppShellProps) {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, impersonatedBy, stopImpersonation } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -262,6 +263,9 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
     ...(user.perfil === 'ADMIN'
       ? [{ href: '/empresas', label: 'Fornecedores', icon: Building2 }]
       : []),
+    ...(user.perfil === 'ADMIN' && user.isGestor
+      ? [{ href: '/admin', label: 'Administração', icon: ShieldCheck }]
+      : []),
     { href: '/ajuda', label: 'Ajuda & Tutorial', icon: HelpCircle },
   ];
 
@@ -280,6 +284,25 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
       >
         Pular para o conteúdo
       </a>
+      {impersonatedBy && (
+        <div
+          role="status"
+          className="fixed inset-x-0 top-0 z-[90] flex flex-wrap items-center justify-center gap-3 border-b border-amber-700/60 bg-amber-950/95 px-4 py-1.5 text-xs text-amber-100 shadow-lg"
+        >
+          <span>
+            Visualizando como <strong>{user.nome}</strong> (modo assistido de 15 min)
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void stopImpersonation().then(() => router.push('/admin'));
+            }}
+            className="rounded-md border border-amber-500/60 bg-amber-800/70 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700"
+          >
+            Voltar para Admin
+          </button>
+        </div>
+      )}
       <aside className="hidden w-56 shrink-0 flex-col border-r border-[#25272B] bg-[#161719] lg:sticky lg:top-0 lg:z-30 lg:flex lg:h-screen print:hidden">
         <div className="flex items-center justify-between gap-2.5 border-b border-[#25272B] px-3.5 py-3">
           <Link href={user.perfil === 'ADMIN' ? '/dashboard' : '/notas'} className="flex items-center">

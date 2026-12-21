@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -14,13 +15,18 @@ import {
 import {
   CreateUsuarioInput,
   createUsuarioSchema,
+  DeleteUsuarioInput,
+  deleteUsuarioSchema,
   ListUsuariosQuery,
   listUsuariosQuerySchema,
   Perfil,
+  UpdateUsuarioInput,
+  updateUsuarioSchema,
   UpdateUsuarioStatusInput,
   updateUsuarioStatusSchema,
 } from '@opme/shared';
 import { Request } from 'express';
+import { GestorGuard } from '../admin/gestor.guard';
 import { AuthUser, CurrentUser, Roles } from '../auth/auth.decorators';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -57,5 +63,27 @@ export class UsuariosController {
     @Req() req: Request,
   ) {
     return this.service.updateStatus(id, body, user, getClientIp(req));
+  }
+
+  @Patch(':id')
+  @UseGuards(GestorGuard)
+  update(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(updateUsuarioSchema)) body: UpdateUsuarioInput,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.service.update(id, body, user, getClientIp(req));
+  }
+
+  @Delete(':id')
+  @UseGuards(GestorGuard)
+  remove(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(deleteUsuarioSchema)) body: DeleteUsuarioInput,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    return this.service.remove(id, body, user, getClientIp(req));
   }
 }
