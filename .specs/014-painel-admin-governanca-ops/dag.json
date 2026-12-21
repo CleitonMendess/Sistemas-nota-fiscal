@@ -1,0 +1,113 @@
+{
+  "slug": "014-painel-admin-governanca-ops",
+  "title": "Painel Administrativo de Governança, Auditoria, Usuários, Banco e Operações Seguras",
+  "stack": ["backend", "frontend", "infra"],
+  "spec_path": ".specs/014-painel-admin-governanca-ops/SPEC.md",
+  "test_commands": [
+    "pnpm --filter @opme/shared test",
+    "pnpm --filter @opme/api typecheck",
+    "pnpm --filter @opme/api test",
+    "pnpm --filter @opme/web typecheck",
+    "pnpm --filter @opme/web test"
+  ],
+  "tasks": [
+    {
+      "id": "T1_TDD_RED_BACKEND",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Criar suítes TDD-Red cobrindo RBAC de gestor, auditoria por usuário, exclusão/anonimização LGPD, impersonação, limpeza de banco e guardrail do deploy rápido.",
+      "depends_on": [],
+      "owned_files": [
+        "apps/api/test/admin-panel.spec.ts",
+        "apps/api/test/deploy-fast-guard.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-08"]
+    },
+    {
+      "id": "T2_TDD_RED_FRONTEND",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Criar testes unitários para utilitários e estado de abas/confirmações/impersonação do painel administrativo no frontend.",
+      "depends_on": [],
+      "owned_files": [
+        "apps/web/test/admin-ui.spec.ts"
+      ],
+      "acceptance_refs": ["AC-07"]
+    },
+    {
+      "id": "T3_BUILD_SHARED_AND_PRISMA",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Adicionar schemas Zod compartilhados do painel admin/edição/exclusão de usuários e migration aditiva removido_em + índices em auditoria.",
+      "depends_on": ["T1_TDD_RED_BACKEND", "T2_TDD_RED_FRONTEND"],
+      "owned_files": [
+        "packages/shared/src/schemas.ts",
+        "apps/api/prisma/schema.prisma",
+        "apps/api/prisma/migrations/20261221150000_admin_governance_indices/migration.sql"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-08"]
+    },
+    {
+      "id": "T4_BUILD_BACKEND_ADMIN_AND_USERS",
+      "agent": "03-backend-dev",
+      "phase": "build",
+      "summary": "Implementar módulo AdminModule (auditoria, ring-buffer logs, db overview/cleanup, impersonate, restart/deploy dispatch) e expandir UsuariosService (update, reset senha, delete/anonimização).",
+      "depends_on": ["T3_BUILD_SHARED_AND_PRISMA"],
+      "owned_files": [
+        "apps/api/src/admin/admin.module.ts",
+        "apps/api/src/admin/admin.controller.ts",
+        "apps/api/src/admin/admin.service.ts",
+        "apps/api/src/admin/gestor.guard.ts",
+        "apps/api/src/admin/ops-log-buffer.service.ts",
+        "apps/api/src/admin/deploy-scope.util.ts",
+        "apps/api/src/auth/jwt-auth.guard.ts",
+        "apps/api/src/common/audit/audit.service.ts",
+        "apps/api/src/usuarios/usuarios.controller.ts",
+        "apps/api/src/usuarios/usuarios.service.ts",
+        "apps/api/src/app.module.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-08"]
+    },
+    {
+      "id": "T5_BUILD_INFRA_FAST_DEPLOY",
+      "agent": "06-devops-vps-git",
+      "phase": "build",
+      "summary": "Implementar infra/deploy-fast.sh com validação determinística de escopo não sensível e input mode em .github/workflows/deploy.yml.",
+      "depends_on": ["T3_BUILD_SHARED_AND_PRISMA"],
+      "owned_files": [
+        "infra/deploy-fast.sh",
+        "infra/deploy.sh",
+        ".github/workflows/deploy.yml"
+      ],
+      "acceptance_refs": ["AC-06"]
+    },
+    {
+      "id": "T6_BUILD_FRONTEND_ADMIN_PANEL",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar página /admin com 4 abas (Auditoria & Logs, Banco de Dados, Usuários & Acesso, Operações), banner de visualização como fornecedor no AppShell e helpers de cliente.",
+      "depends_on": ["T3_BUILD_SHARED_AND_PRISMA"],
+      "owned_files": [
+        "apps/web/src/app/admin/page.tsx",
+        "apps/web/src/components/admin/AdminAuditTab.tsx",
+        "apps/web/src/components/admin/AdminDatabaseTab.tsx",
+        "apps/web/src/components/admin/AdminUsersTab.tsx",
+        "apps/web/src/components/admin/AdminOpsTab.tsx",
+        "apps/web/src/components/admin/StepUpConfirmModal.tsx",
+        "apps/web/src/components/AppShell.tsx",
+        "apps/web/src/contexts/AuthContext.tsx",
+        "apps/web/src/lib/admin-utils.ts"
+      ],
+      "acceptance_refs": ["AC-07"]
+    },
+    {
+      "id": "T7_TDD_GREEN_AND_SEC_AUDIT",
+      "agent": "04-sec-lgpd-auditor",
+      "phase": "audit",
+      "summary": "Validar suíte completa de testes, typecheck, scanner LGPD/OWASP (lgpd_sec_scan.py) e linter de infra (infra_lint.py).",
+      "depends_on": ["T4_BUILD_BACKEND_ADMIN_AND_USERS", "T5_BUILD_INFRA_FAST_DEPLOY", "T6_BUILD_FRONTEND_ADMIN_PANEL"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08"]
+    }
+  ]
+}
