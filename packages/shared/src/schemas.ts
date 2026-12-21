@@ -380,6 +380,7 @@ export const listNotasQuerySchema = z.object({
   vencimentoStatus: z.enum(['VENCIDAS', 'VENCENDO_7D', 'APRAZADAS_PROXIMAS']).optional(),
   conferida: z.enum(['sim', 'nao']).optional(),
   busca: z.string().trim().max(100).optional(),
+  ids: z.string().trim().max(2000).optional(),
   sortBy: z
     .enum(['dataCirurgia', 'dataEmissao', 'vencimento', 'valorTotal', 'criadoEm'])
     .default('dataCirurgia'),

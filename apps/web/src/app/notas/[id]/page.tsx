@@ -954,9 +954,42 @@ export default function NotaDetailPage() {
 
               {/* Observações / Comentários */}
               <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5">
-                <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
-                  Observações
-                </h2>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#7C818B]">
+                    Observações
+                  </h2>
+                  <span className="rounded-full border border-[#2A2C32] bg-[#131416] px-2 py-0.5 text-[10px] font-medium text-[#9CA1AA]">
+                    {observacoes.length} comentário{observacoes.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                {(observacoes.length > 0 || history.length > 0) && (
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#25272B] bg-[#131416] px-3 py-2 text-[11px] text-[#9CA1AA]">
+                    <span className="min-w-0 flex-1 truncate">
+                      {observacoes.length > 0 ? (
+                        <>
+                          Último comentário:{' '}
+                          <strong className="font-medium text-[#E6E7EA]">
+                            &ldquo;{observacoes[observacoes.length - 1].texto}&rdquo;
+                          </strong>
+                        </>
+                      ) : (
+                        <>
+                          Último evento:{' '}
+                          <strong className="font-medium text-[#E6E7EA]">
+                            {getAcaoMeta(history[0].acao).label}
+                          </strong>
+                        </>
+                      )}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-[10px] text-[#7C818B]">
+                      {new Date(
+                        observacoes.length > 0
+                          ? observacoes[observacoes.length - 1].criadoEm
+                          : history[0].criadoEm,
+                      ).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
+                    </span>
+                  </div>
+                )}
                 {observacoes.length === 0 ? (
                   <p className="text-xs text-[#7C818B]">Nenhuma observação registrada.</p>
                 ) : (
@@ -1123,7 +1156,7 @@ export default function NotaDetailPage() {
                 )}
               </div>
 
-              {/* Registro de inserção e edições (Atendimento / Classificação) */}
+              {/* Registro de importação, edição e remoção */}
               <div className="rounded-xl border border-[#25272B] bg-[#18191B] p-5 shadow-[0_2px_10px_rgba(0,0,0,0.22)]">
                 <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#25272B] pb-3">
                   <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#9CA1AA] drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
@@ -1131,83 +1164,46 @@ export default function NotaDetailPage() {
                     Inserção e alterações
                   </div>
                   <span className="rounded-full border border-[#2A2C32] bg-[#131416] px-2 py-0.5 text-[10px] font-medium text-[#7C818B]">
-                    Atendimento · Tipo
+                    Datas
                   </span>
                 </div>
                 {opHistory.length === 0 ? (
                   <p className="text-xs text-[#7C818B]">Nenhum registro de inserção ou edição.</p>
                 ) : (
-                  <ol className="relative space-y-4 pl-5 before:absolute before:bottom-1 before:left-[5px] before:top-1.5 before:w-px before:bg-[#2A6F68]/40">
+                  <ol className="relative space-y-3 pl-5 before:absolute before:bottom-1 before:left-[5px] before:top-1.5 before:w-px before:bg-[#2A6F68]/40">
                     {opHistory.map((h) => {
-                      const fmtClass = (v: unknown) =>
-                        v === 'REPASSE' ? 'Repasse' : v === 'VENDA' ? 'Venda' : 'Não informado';
-                      const meta = getAcaoMeta(h.acao);
+                      const label =
+                        h.acao === 'NOTA_INSERCAO_REGISTRO'
+                          ? 'Data de importação'
+                          : h.acao === 'NOTA_EXCLUIDA'
+                            ? 'Data de remoção'
+                            : 'Data de edição';
+                      const dotCls =
+                        h.acao === 'NOTA_INSERCAO_REGISTRO'
+                          ? 'bg-emerald-500 ring-emerald-500/20'
+                          : h.acao === 'NOTA_EXCLUIDA'
+                            ? 'bg-rose-500 ring-rose-500/20'
+                            : 'bg-[#5EA89E] ring-[#5EA89E]/20';
                       return (
                         <li key={h.id} className="relative text-xs">
                           <span
                             aria-hidden="true"
-                            className={`absolute -left-5 top-1 h-2.5 w-2.5 rounded-full ring-4 ${meta.dotCls}`}
+                            className={`absolute -left-5 top-1 h-2.5 w-2.5 rounded-full ring-4 ${dotCls}`}
                           />
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span className="font-semibold text-[#F1F2F4]">{meta.label}</span>
-                            <span className="text-[10px] tabular-nums text-[#7C818B]">
+                            <span className="font-semibold text-[#F1F2F4]">{label}</span>
+                            <span className="text-[10px] tabular-nums text-[#9CA1AA]">
                               {new Date(h.criadoEm).toLocaleString('pt-BR', {
                                 timeZone: 'America/Sao_Paulo',
                               })}
                             </span>
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8E939E]">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8E939E]">
                             <span className="font-medium text-[#B8BCC6]">{h.usuario.nome}</span>
                             <span className="rounded border border-[#2A2C32] bg-[#131416] px-1.5 py-0.5 text-[10px] text-[#7C818B]">
                               {h.usuario.perfil === 'ADMIN' ? 'Equipe' : 'Fornecedor'}
                             </span>
                           </div>
-                          {h.acao === 'NOTA_INSERCAO_REGISTRO' ? (
-                            <div className="mt-1.5 grid gap-1 rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-[11px] text-[#9CA1AA]">
-                              <div className="flex items-center justify-between gap-2">
-                                <span>Atendimento</span>
-                                <strong className="font-mono text-[#E6E7EA]">
-                                  {typeof h.detalhe?.atendimentoCodigo === 'string' && h.detalhe.atendimentoCodigo
-                                    ? h.detalhe.atendimentoCodigo
-                                    : '—'}
-                                </strong>
-                              </div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span>Classificação</span>
-                                <strong className="text-[#E6E7EA]">
-                                  {fmtClass(h.detalhe?.classificacaoNota)}
-                                </strong>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="mt-1.5 grid gap-1 rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-[11px] text-[#9CA1AA]">
-                              {'atendimentoNovo' in (h.detalhe ?? {}) && (
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span>Atendimento</span>
-                                  <span>
-                                    <span className="font-mono">
-                                      {(h.detalhe?.atendimentoAnterior as string) || '—'}
-                                    </span>{' '}
-                                    →{' '}
-                                    <strong className="font-mono text-[#E6E7EA]">
-                                      {(h.detalhe?.atendimentoNovo as string) || '—'}
-                                    </strong>
-                                  </span>
-                                </div>
-                              )}
-                              {'classificacaoNova' in (h.detalhe ?? {}) && (
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span>Classificação</span>
-                                  <span>
-                                    {fmtClass(h.detalhe?.classificacaoAnterior)} →{' '}
-                                    <strong className="text-[#E6E7EA]">
-                                      {fmtClass(h.detalhe?.classificacaoNova)}
-                                    </strong>
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          )}
                         </li>
                       );
                     })}

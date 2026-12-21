@@ -48,6 +48,7 @@ function NotasRelatorioContent() {
     searchParams.get('vencimentoStatus') || '',
   );
   const [conferida, setConferida] = useState(searchParams.get('conferida') || '');
+  const [idsFilter, setIdsFilter] = useState(searchParams.get('ids') || '');
   const [sortBy, setSortBy] = useState<'dataEmissao' | 'dataCirurgia' | 'vencimento' | 'valorTotal'>(
     'dataCirurgia',
   );
@@ -63,12 +64,14 @@ function NotasRelatorioContent() {
   const importedNfe = searchParams.get('imported');
   const qsStatus = searchParams.get('status') || '';
   const qsVencimentoStatus = searchParams.get('vencimentoStatus') || '';
+  const qsIds = searchParams.get('ids') || '';
 
   useEffect(() => {
     setStatus(qsStatus);
     setVencimentoStatus(qsVencimentoStatus);
+    setIdsFilter(qsIds);
     setPage(1);
-  }, [qsStatus, qsVencimentoStatus]);
+  }, [qsStatus, qsVencimentoStatus, qsIds]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -104,6 +107,7 @@ function NotasRelatorioContent() {
       if (dataCirurgiaFim) params.set('dataCirurgiaFim', dataCirurgiaFim);
       if (vencimentoStatus) params.set('vencimentoStatus', vencimentoStatus);
       if (conferida) params.set('conferida', conferida);
+      if (idsFilter) params.set('ids', idsFilter);
       if (user?.perfil === 'ADMIN' && fornecedorId) params.set('fornecedorId', fornecedorId);
       return params;
     },
@@ -122,6 +126,7 @@ function NotasRelatorioContent() {
       dataCirurgiaFim,
       vencimentoStatus,
       conferida,
+      idsFilter,
       user?.perfil,
       fornecedorId,
     ],
@@ -264,6 +269,7 @@ function NotasRelatorioContent() {
     setDataCirurgiaFim('');
     setVencimentoStatus('');
     setConferida('');
+    setIdsFilter('');
     setSortBy('dataCirurgia');
     setOrder('desc');
     setPage(1);
@@ -454,6 +460,25 @@ function NotasRelatorioContent() {
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>NF-e {importedNfe} importada automaticamente do PDF!</span>
+        </div>
+      )}
+
+      {idsFilter && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#2A6F68]/50 bg-[#162927]/70 px-3.5 py-2 text-xs text-[#A8DBD4]">
+          <span>
+            Exibindo apenas notas com comentários das suas notificações ({meta.total} encontrada
+            {meta.total === 1 ? '' : 's'}).
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setIdsFilter('');
+              setPage(1);
+            }}
+            className="rounded-md border border-[#2A6F68] bg-[#1D3532] px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-[#244440]"
+          >
+            Mostrar todas
+          </button>
         </div>
       )}
 

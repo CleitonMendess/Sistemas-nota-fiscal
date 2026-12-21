@@ -60,6 +60,7 @@ function NotificationBell({
   dropdownClassName,
 }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<'geral' | 'comentarios'>('geral');
 
   const novasNaoLidas = notificacoes.filter(
     (n) => n.origemTipo === 'NOVA_NOTA' && !n.lidaEm,
@@ -70,6 +71,20 @@ function NotificationBell({
     ? notificacoes.filter((n) => n.origemTipo !== 'NOVA_NOTA' || n.lidaEm)
     : notificacoes;
   const consolidadoLink = '/notas';
+
+  const comentarios = notificacoes.filter((n) => n.origemTipo === 'COMENTARIO_NOTA');
+  const comentariosNaoLidos = comentarios.filter((n) => !n.lidaEm).length;
+  const commentedNotaIds = Array.from(
+    new Set(
+      comentarios
+        .map((n) => n.origemNotaId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const commentedNotesHref =
+    commentedNotaIds.length > 0
+      ? `/notas?ids=${encodeURIComponent(commentedNotaIds.join(','))}`
+      : '/notas';
 
   return (
     <div className="relative">
@@ -94,7 +109,7 @@ function NotificationBell({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
           <div
-            className={`animate-enter absolute z-50 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-2xl shadow-black/60 ${
+            className={`animate-enter absolute z-50 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[#2A2C30] bg-[#18191B] shadow-2xl shadow-black/60 ${
               dropdownClassName ?? 'right-0 top-9'
             }`}
           >
@@ -104,80 +119,169 @@ function NotificationBell({
                 {naoLidas} não lida{naoLidas === 1 ? '' : 's'}
               </span>
             </div>
-            <ul className="max-h-80 overflow-y-auto divide-y divide-[#222428]">
-              {notificacoes.length === 0 ? (
-                <li className="px-4 py-6 text-center text-xs text-[#7C818B]">
-                  Nenhuma notificação.
-                </li>
-              ) : (
-                <>
-                  {mostrarConsolidado && (
-                    <li>
-                      <Link
-                        href={consolidadoLink}
-                        onClick={() => {
-                          // marca todas as novas notas como lidas
-                          novasNaoLidas.forEach(onMarcarLida);
-                          setOpen(false);
-                        }}
-                        className="block px-4 py-3 transition hover:bg-[#1F2125]"
-                      >
-                        <div className="flex items-start gap-2">
-                          <span className="mt-0.5 shrink-0 text-[#5EA89E]">
-                            <FileText className="h-3.5 w-3.5" />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-[#E6E7EA]">
-                              {novasNaoLidas.length} novas notas foram adicionadas
-                            </div>
-                            <div className="mt-0.5 text-[10px] text-[#7C818B]">
-                              Clique para ver todas as notas
-                            </div>
-                          </div>
-                        </div>
-                      </Link>
-                    </li>
-                  )}
-                  {itemsExibidos.map((n) => (
-                  <li key={n.id}>
+
+            <div className="grid grid-cols-2 border-b border-[#25272B] bg-[#141517] p-1 text-[11px] font-medium">
+              <button
+                type="button"
+                onClick={() => setTab('geral')}
+                className={`rounded-md px-2 py-1 transition ${
+                  tab === 'geral'
+                    ? 'bg-[#2A6F68] text-white'
+                    : 'text-[#9CA1AA] hover:text-[#E6E7EA]'
+                }`}
+              >
+                Geral
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('comentarios')}
+                className={`inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 transition ${
+                  tab === 'comentarios'
+                    ? 'bg-[#2A6F68] text-white'
+                    : 'text-[#9CA1AA] hover:text-[#E6E7EA]'
+                }`}
+              >
+                Comentários
+                {comentariosNaoLidos > 0 && (
+                  <span className="rounded-full bg-rose-500 px-1.5 text-[9px] font-bold leading-4 text-white">
+                    {comentariosNaoLidos}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {tab === 'comentarios' ? (
+              <div>
+                {commentedNotaIds.length > 0 && (
+                  <div className="border-b border-[#25272B] bg-[#141517]/70 px-3 py-2">
                     <Link
-                      href={n.link}
-                      onClick={() => {
-                        onMarcarLida(n);
-                        setOpen(false);
-                      }}
-                      className={`block px-4 py-3 transition hover:bg-[#1F2125] ${
-                        n.lidaEm ? 'opacity-60' : ''
-                      }`}
+                      href={commentedNotesHref}
+                      onClick={() => setOpen(false)}
+                      className="flex items-center justify-between rounded-md border border-[#2A6F68]/50 bg-[#162927] px-2.5 py-1.5 text-[11px] font-medium text-[#8AD0C6] transition hover:bg-[#1D3532]"
                     >
-                      <div className="flex items-start gap-2">
-                        <span className="mt-0.5 shrink-0 text-[#5EA89E]">
-                          {n.origemTipo === 'NOVA_NOTA' ? (
-                            <FileText className="h-3.5 w-3.5" />
-                          ) : (
-                            <MessageSquareText className="h-3.5 w-3.5" />
-                          )}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-[#E6E7EA]">{n.mensagem}</div>
-                          {n.preview && (
-                            <div className="mt-1 line-clamp-2 break-words text-[11px] text-[#9CA1AA]">
-                              {n.preview}
-                            </div>
-                          )}
-                          <div className="mt-0.5 text-[10px] text-[#7C818B]">
-                            {new Date(n.criadoEm).toLocaleString('pt-BR', {
-                              timeZone: 'America/Sao_Paulo',
-                            })}
-                          </div>
-                        </div>
-                      </div>
+                      <span>Ver notas comentadas ({commentedNotaIds.length})</span>
+                      <span>→</span>
                     </Link>
+                  </div>
+                )}
+                <ul className="max-h-72 overflow-y-auto divide-y divide-[#222428]">
+                  {comentarios.length === 0 ? (
+                    <li className="px-4 py-6 text-center text-xs text-[#7C818B]">
+                      Nenhum comentário em notas.
+                    </li>
+                  ) : (
+                    comentarios.map((n) => (
+                      <li key={n.id}>
+                        <Link
+                          href={n.link}
+                          onClick={() => {
+                            onMarcarLida(n);
+                            setOpen(false);
+                          }}
+                          className={`block px-4 py-3 transition hover:bg-[#1F2125] ${
+                            n.lidaEm ? 'opacity-65' : ''
+                          }`}
+                        >
+                          <div className="flex items-start gap-2">
+                            <span className="mt-0.5 shrink-0 text-amber-400">
+                              <MessageSquareText className="h-3.5 w-3.5" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-medium text-[#E6E7EA]">{n.mensagem}</div>
+                              {n.preview && (
+                                <div className="mt-1 line-clamp-2 break-words text-[11px] text-[#9CA1AA]">
+                                  &ldquo;{n.preview}&rdquo;
+                                </div>
+                              )}
+                              <div className="mt-0.5 text-[10px] text-[#7C818B]">
+                                {new Date(n.criadoEm).toLocaleString('pt-BR', {
+                                  timeZone: 'America/Sao_Paulo',
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        </Link>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </div>
+            ) : (
+              <ul className="max-h-80 overflow-y-auto divide-y divide-[#222428]">
+                {notificacoes.length === 0 ? (
+                  <li className="px-4 py-6 text-center text-xs text-[#7C818B]">
+                    Nenhuma notificação.
                   </li>
-                ))}
+                ) : (
+                  <>
+                    {mostrarConsolidado && (
+                      <li>
+                        <Link
+                          href={consolidadoLink}
+                          onClick={() => {
+                            // marca todas as novas notas como lidas
+                            novasNaoLidas.forEach(onMarcarLida);
+                            setOpen(false);
+                          }}
+                          className="block px-4 py-3 transition hover:bg-[#1F2125]"
+                        >
+                          <div className="flex items-start gap-2">
+                            <span className="mt-0.5 shrink-0 text-[#5EA89E]">
+                              <FileText className="h-3.5 w-3.5" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-medium text-[#E6E7EA]">
+                                {novasNaoLidas.length} novas notas foram adicionadas
+                              </div>
+                              <div className="mt-0.5 text-[10px] text-[#7C818B]">
+                                Clique para ver todas as notas
+                              </div>
+                            </div>
+                          </div>
+                        </Link>
+                      </li>
+                    )}
+                    {itemsExibidos.map((n) => (
+                      <li key={n.id}>
+                        <Link
+                          href={n.link}
+                          onClick={() => {
+                            onMarcarLida(n);
+                            setOpen(false);
+                          }}
+                          className={`block px-4 py-3 transition hover:bg-[#1F2125] ${
+                            n.lidaEm ? 'opacity-60' : ''
+                          }`}
+                        >
+                          <div className="flex items-start gap-2">
+                            <span className="mt-0.5 shrink-0 text-[#5EA89E]">
+                              {n.origemTipo === 'NOVA_NOTA' ? (
+                                <FileText className="h-3.5 w-3.5" />
+                              ) : (
+                                <MessageSquareText className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-medium text-[#E6E7EA]">{n.mensagem}</div>
+                              {n.preview && (
+                                <div className="mt-1 line-clamp-2 break-words text-[11px] text-[#9CA1AA]">
+                                  {n.preview}
+                                </div>
+                              )}
+                              <div className="mt-0.5 text-[10px] text-[#7C818B]">
+                                {new Date(n.criadoEm).toLocaleString('pt-BR', {
+                                  timeZone: 'America/Sao_Paulo',
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        </Link>
+                      </li>
+                    ))}
                   </>
                 )}
-            </ul>
+              </ul>
+            )}
           </div>
         </>
       )}

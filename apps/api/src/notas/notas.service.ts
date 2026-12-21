@@ -599,6 +599,20 @@ export class NotasService {
     if (query.status) {
       where.statusPagamento = query.status;
     }
+    if (query.ids) {
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const validIds = Array.from(
+        new Set(
+          query.ids
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => uuidRe.test(s)),
+        ),
+      ).slice(0, 50);
+      if (validIds.length > 0) {
+        where.id = { in: validIds };
+      }
+    }
     if (query.mesReferencia) where.mesReferencia = query.mesReferencia;
     if (query.tipo) where.tipoNota = query.tipo;
     if (actor.perfil === Perfil.ADMIN) {
