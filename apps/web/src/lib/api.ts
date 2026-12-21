@@ -48,6 +48,41 @@ export function getAccessToken(): string | null {
   return accessTokenMemory;
 }
 
+const lastWebErrorMap = new Map<string, number>();
+
+/** Envia erro sanitizado do navegador para o buffer leve do painel admin (throttled). */
+export function reportWebError(input: {
+  level?: 'INFO' | 'WARN' | 'ERROR';
+  context: string;
+  message: string;
+  path?: string;
+}) {
+  if (typeof window === 'undefined' || !accessTokenMemory) return;
+  const sig = `${input.context}:${input.message.slice(0, 80)}`;
+  const now = Date.now();
+  const prev = lastWebErrorMap.get(sig) ?? 0;
+  if (now - prev < 30_000) return;
+  lastWebErrorMap.set(sig, now);
+
+  void fetch(`${API_URL}/logs/web`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      Authorization: `Bearer ${accessTokenMemory}`,
+    },
+    body: JSON.stringify({
+      level: input.level ?? 'ERROR',
+      context: input.context.slice(0, 60),
+      message: input.message.slice(0, 240),
+      path: (input.path ?? window.location.pathname).slice(0, 120),
+    }),
+  }).catch(() => {
+    // silêncio total: logger não pode gerar erro recursivo
+  });
+}
+
 export function generateIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();

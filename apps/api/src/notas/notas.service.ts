@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { Prisma, StatusPagamento, TipoEmpresa } from '@prisma/client';
 import {
   addDaysIso,
@@ -20,6 +20,7 @@ import {
 } from '@opme/shared';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs/promises';
+import { OpsLogBufferService } from '../admin/ops-log-buffer.service';
 import { AuthUser } from '../auth/auth.decorators';
 import { AuditService } from '../common/audit/audit.service';
 import { PhiCryptoService } from '../common/crypto/phi-crypto.service';
@@ -68,6 +69,7 @@ export class NotasService {
     private readonly audit: AuditService,
     private readonly idempotency: IdempotencyService,
     private readonly pdfParser: DanfePdfParserService,
+    @Optional() private readonly opsLogs?: OpsLogBufferService,
   ) {}
 
   async importPdf(
@@ -80,6 +82,9 @@ export class NotasService {
     actor: AuthUser,
     ip: string,
   ) {
+    const startMs = Date.now();
+    const sizeKb = Math.round(((file?.size ?? file?.buffer?.length ?? 0) / 1024) * 10) / 10;
+    const ext = path.extname(file?.originalname || '').toLowerCase() || '.pdf';
     const extraction = await this.pdfParser.extractAndStore(file);
 
     let resolvedFornecedorId =
@@ -164,6 +169,17 @@ export class NotasService {
 
       if (canCreate && parsed.success) {
         const created = await this.create(parsed.data, actor, randomUUID(), ip);
+        this.opsLogs?.record('INFO', 'UploadNota', `Nota importada (${ext})`, {
+          source: 'UPLOAD',
+          durationMs: Date.now() - startMs,
+          meta: {
+            ext,
+            sizeKb,
+            autoImported: true,
+            fornecedorAuto: fornecedorAutoCadastrado,
+            campos: extraction.capturedFields.length,
+          },
+        });
         return {
           autoImported: true,
           fornecedorAutoCadastrado,
@@ -173,6 +189,17 @@ export class NotasService {
         };
       }
     }
+
+    this.opsLogs?.record('INFO', 'UploadNota', `Arquivo lido (${ext})`, {
+      source: 'UPLOAD',
+      durationMs: Date.now() - startMs,
+      meta: {
+        ext,
+        sizeKb,
+        autoImported: false,
+        campos: extraction.capturedFields.length,
+      },
+    });
 
     return {
       autoImported: false,
@@ -247,6 +274,15 @@ export class NotasService {
         return replay.body as BatchImportResponse;
       }
     }
+
+    const batchStartMs = Date.now();
+    this.opsLogs?.record('INFO', 'UploadLote', `Lote iniciado (${files.length} arquivo(s))`, {
+      source: 'UPLOAD',
+      meta: {
+        total: files.length,
+        totalKb: Math.round((totalBytes / 1024) * 10) / 10,
+      },
+    });
 
     const resultados: BatchImportItemResult[] = new Array(files.length);
     let nextIndex = 0;
@@ -340,6 +376,22 @@ export class NotasService {
       erros: resultados.filter((r) => r.status === 'ERRO').length,
       resultados,
     };
+
+    this.opsLogs?.record(
+      response.erros > 0 ? 'WARN' : 'INFO',
+      'UploadLote',
+      `Lote concluído: ${response.importadas}/${response.total} importada(s)`,
+      {
+        source: 'UPLOAD',
+        durationMs: Date.now() - batchStartMs,
+        meta: {
+          total: response.total,
+          ok: response.importadas,
+          dup: response.duplicadas,
+          erro: response.erros,
+        },
+      },
+    );
 
     if (idempotencyKey && requestHash) {
       await this.idempotency.save({

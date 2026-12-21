@@ -502,9 +502,21 @@ export type AdminAuditoriaQuery = z.infer<typeof adminAuditoriaQuerySchema>;
 
 export const adminLogsQuerySchema = z.object({
   level: z.enum(['INFO', 'WARN', 'ERROR']).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(100),
+  source: z.enum(['API', 'WEB', 'UPLOAD', 'AUTH', 'SYSTEM']).optional(),
+  search: z.string().trim().max(80).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(80),
 });
 export type AdminLogsQuery = z.infer<typeof adminLogsQuerySchema>;
+
+export const webLogEventSchema = z
+  .object({
+    level: z.enum(['INFO', 'WARN', 'ERROR']).default('ERROR'),
+    context: z.string().trim().min(1).max(60),
+    message: z.string().trim().min(1).max(250),
+    path: z.string().trim().max(120).optional(),
+  })
+  .strict();
+export type WebLogEventInput = z.infer<typeof webLogEventSchema>;
 
 export const ADMIN_CLEANUP_OPERACOES = [
   'EXPIRED_SESSIONS_AND_IDEMPOTENCY',

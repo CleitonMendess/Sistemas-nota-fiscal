@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { apiFetch, apiFetchCached, invalidateApiCache } from '@/lib/api';
+import { apiFetch, apiFetchCached, invalidateApiCache, reportWebError } from '@/lib/api';
 import { AdminAvatar } from './AdminAvatar';
 import { ContextualHelpDrawer } from './ajuda/ContextualHelpDrawer';
 import { OnboardingTour } from './ajuda/OnboardingTour';
@@ -330,6 +330,32 @@ export function AppShell({ children, requiredRole }: AppShellProps) {
     } catch {
       // silencioso: sino não quebra o app se a API falhar
     }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const onErr = (e: ErrorEvent) => {
+      reportWebError({
+        level: 'ERROR',
+        context: 'WindowError',
+        message: e.message || 'Erro inesperado no navegador',
+      });
+    };
+    const onRej = (e: PromiseRejectionEvent) => {
+      const reason =
+        e.reason instanceof Error ? e.reason.message : String(e.reason || 'Promise rejeitada');
+      reportWebError({
+        level: 'ERROR',
+        context: 'UnhandledRejection',
+        message: reason,
+      });
+    };
+    window.addEventListener('error', onErr);
+    window.addEventListener('unhandledrejection', onRej);
+    return () => {
+      window.removeEventListener('error', onErr);
+      window.removeEventListener('unhandledrejection', onRej);
+    };
   }, [user]);
 
   useEffect(() => {

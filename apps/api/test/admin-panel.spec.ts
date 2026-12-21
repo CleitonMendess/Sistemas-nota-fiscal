@@ -28,11 +28,20 @@ describe('Admin Panel governance rules (SPEC 014)', () => {
     expect(maskEmail('invalid')).toBe('***');
 
     const buf = new OpsLogBufferService();
-    buf.record('WARN', 'Auth', 'Header Authorization Bearer eyJhbGciOiJIUzI1NiJ9 failed');
-    const items = buf.list('WARN', 10);
+    buf.record('WARN', 'Auth', 'Header Authorization Bearer eyJhbGciOiJIUzI1NiJ9 failed', {
+      source: 'AUTH',
+    });
+    buf.record('INFO', 'UploadLote', 'Lote concluído: 20/20', {
+      source: 'UPLOAD',
+      durationMs: 1200,
+      meta: { total: 20, ok: 20 },
+    });
+    const items = buf.list({ level: 'WARN', source: 'AUTH', limit: 10 });
     expect(items).toHaveLength(1);
     expect(items[0].message).not.toContain('eyJhbGciOiJIUzI1NiJ9');
     expect(items[0].message).toContain('[REDACTED]');
+    expect(buf.list({ source: 'UPLOAD', search: 'concluído' })).toHaveLength(1);
+    expect(buf.getSummary()).toMatchObject({ totalBuffered: 2, warns: 1, uploads: 1 });
   });
 
   it('AC-05: cleanupDb rejects mismatched confirmation phrase and wrong password', async () => {

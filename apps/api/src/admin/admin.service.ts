@@ -172,7 +172,13 @@ export class AdminService {
 
   getLogs(query: AdminLogsQuery) {
     return {
-      data: this.opsLogs.list(query.level, query.limit),
+      summary: this.opsLogs.getSummary(),
+      data: this.opsLogs.list({
+        level: query.level,
+        source: query.source,
+        search: query.search,
+        limit: query.limit,
+      }),
     };
   }
 
