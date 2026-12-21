@@ -1111,7 +1111,10 @@ export class NotasService {
     const destinatarios = await this.prisma.usuario.findMany({
       where: {
         ativo: true,
-        perfil: Perfil.ADMIN,
+        OR: [
+          { perfil: Perfil.ADMIN },
+          { perfil: Perfil.FORNECEDOR, empresaId: nota.fornecedorId },
+        ],
       },
       select: { id: true },
     });

@@ -1083,9 +1083,17 @@ export default function NotaDetailPage() {
                               </strong>
                             </div>
                           )}
-                          {typeof h.detalhe?.preview === 'string' && h.detalhe.preview && (
+                          {(typeof h.detalhe?.texto === 'string' && h.detalhe.texto
+                            ? h.detalhe.texto
+                            : typeof h.detalhe?.preview === 'string' && h.detalhe.preview
+                              ? h.detalhe.preview
+                              : null) && (
                             <p className="mt-1.5 rounded-md border border-amber-900/40 bg-amber-950/20 px-2.5 py-1.5 text-[11px] text-amber-200/90">
-                              &ldquo;{h.detalhe.preview}&rdquo;
+                              &ldquo;
+                              {typeof h.detalhe?.texto === 'string' && h.detalhe.texto
+                                ? h.detalhe.texto
+                                : String(h.detalhe?.preview)}
+                              &rdquo;
                             </p>
                           )}
                           {typeof h.detalhe?.dataPrevisaoPagamento === 'string' && (
