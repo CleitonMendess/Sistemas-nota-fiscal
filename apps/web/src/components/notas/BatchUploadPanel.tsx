@@ -15,11 +15,45 @@ import {
 } from 'lucide-react';
 import {
   ApiError,
+  BatchImportItemResult,
   BatchImportResponse,
   apiUploadBatchPdf,
   generateIdempotencyKey,
   invalidateApiCache,
 } from '@/lib/api';
+
+export const BATCH_MAX_SELECTED_FILES = 50;
+const BATCH_CHUNK_MAX_FILES = 20;
+const BATCH_CHUNK_MAX_BYTES = 50 * 1024 * 1024; // 50 MB por lote na API
+
+function chunkFiles(files: File[]): Array<{ indices: number[]; files: File[] }> {
+  const chunks: Array<{ indices: number[]; files: File[] }> = [];
+  let currentFiles: File[] = [];
+  let currentIndices: number[] = [];
+  let currentBytes = 0;
+
+  files.forEach((file, idx) => {
+    const wouldExceedCount = currentFiles.length >= BATCH_CHUNK_MAX_FILES;
+    const wouldExceedBytes =
+      currentFiles.length > 0 && currentBytes + file.size > BATCH_CHUNK_MAX_BYTES;
+
+    if (wouldExceedCount || wouldExceedBytes) {
+      chunks.push({ indices: currentIndices, files: currentFiles });
+      currentFiles = [];
+      currentIndices = [];
+      currentBytes = 0;
+    }
+
+    currentFiles.push(file);
+    currentIndices.push(idx);
+    currentBytes += file.size;
+  });
+
+  if (currentFiles.length > 0) {
+    chunks.push({ indices: currentIndices, files: currentFiles });
+  }
+  return chunks;
+}
 
 interface EmpresaOption {
   id: string;
@@ -56,27 +90,104 @@ export function BatchUploadPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BatchImportResponse | null>(null);
+  const [liveResults, setLiveResults] = useState<Array<BatchImportItemResult | undefined>>([]);
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+    currentChunk: number;
+    totalChunks: number;
+  } | null>(null);
 
   const handleImportBatch = async () => {
     if (files.length === 0 || submitting) return;
     setError(null);
+    setResult(null);
     setSubmitting(true);
+
+    const chunks = chunkFiles(files);
+    const aggregatedResults: Array<BatchImportItemResult | undefined> = new Array(files.length).fill(
+      undefined,
+    );
+    setLiveResults([...aggregatedResults]);
+    setProgress({ done: 0, total: files.length, currentChunk: 1, totalChunks: chunks.length });
+
+    let importadas = 0;
+    let duplicadas = 0;
+    let erros = 0;
+    let done = 0;
+    let lastChunkError: string | null = null;
+
     try {
-      const res = await apiUploadBatchPdf(files, {
-        fornecedorId: isAdmin && fornecedorId ? fornecedorId : undefined,
-        classificacaoNota: classificacaoNota || undefined,
-        idempotencyKey: generateIdempotencyKey(),
+      for (let c = 0; c < chunks.length; c++) {
+        const chunk = chunks[c];
+        setProgress({
+          done,
+          total: files.length,
+          currentChunk: c + 1,
+          totalChunks: chunks.length,
+        });
+
+        try {
+          const res = await apiUploadBatchPdf(chunk.files, {
+            fornecedorId: isAdmin && fornecedorId ? fornecedorId : undefined,
+            classificacaoNota: classificacaoNota || undefined,
+            idempotencyKey: generateIdempotencyKey(),
+          });
+
+          importadas += res.importadas;
+          duplicadas += res.duplicadas;
+          erros += res.erros;
+
+          chunk.indices.forEach((origIdx, localIdx) => {
+            aggregatedResults[origIdx] = res.resultados[localIdx];
+          });
+        } catch (err) {
+          const msg =
+            err instanceof ApiError
+              ? err.message
+              : 'Erro inesperado ao enviar este lote de notas fiscais.';
+          lastChunkError = msg;
+          erros += chunk.files.length;
+          chunk.indices.forEach((origIdx, localIdx) => {
+            aggregatedResults[origIdx] = {
+              arquivo: chunk.files[localIdx].name,
+              status: 'ERRO',
+              mensagem: msg,
+            };
+          });
+        }
+
+        done += chunk.files.length;
+        setLiveResults([...aggregatedResults]);
+        setProgress({
+          done,
+          total: files.length,
+          currentChunk: Math.min(c + 1, chunks.length),
+          totalChunks: chunks.length,
+        });
+      }
+
+      setResult({
+        total: files.length,
+        importadas,
+        duplicadas,
+        erros,
+        resultados: aggregatedResults.map((item, idx) =>
+          item ?? {
+            arquivo: files[idx].name,
+            status: 'ERRO',
+            mensagem: 'Sem resposta do servidor para este arquivo.',
+          },
+        ),
       });
-      setResult(res);
-      if (res.importadas > 0) {
+
+      if (lastChunkError && importadas === 0 && duplicadas === 0) {
+        setError(lastChunkError);
+      }
+
+      if (importadas > 0) {
         invalidateApiCache('/notas');
         invalidateApiCache('/dashboard');
-      }
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('Erro inesperado ao enviar o lote de notas fiscais.');
       }
     } finally {
       setSubmitting(false);
@@ -87,6 +198,8 @@ export function BatchUploadPanel({
     if (!result) return;
     const failedFiles = files.filter((_, idx) => result.resultados[idx]?.status === 'ERRO');
     setResult(null);
+    setLiveResults([]);
+    setProgress(null);
     setError(null);
     onReplaceFiles(failedFiles);
   };
@@ -102,7 +215,7 @@ export function BatchUploadPanel({
             {files.length} arquivo(s) selecionado(s)
           </h2>
           <p className="text-[11px] text-[#7C818B]">
-            Cada PDF ou XML será lido e cadastrado individualmente (máx. 20 arquivos, 10 MB por arquivo).
+            Cada PDF ou XML será lido e cadastrado individualmente (máx. {BATCH_MAX_SELECTED_FILES} arquivos por seleção, enviados automaticamente em lotes de até {BATCH_CHUNK_MAX_FILES}).
           </p>
         </div>
 
@@ -112,7 +225,7 @@ export function BatchUploadPanel({
               <button
                 type="button"
                 onClick={onAddMore}
-                disabled={files.length >= 20}
+                disabled={files.length >= BATCH_MAX_SELECTED_FILES}
                 className="inline-flex items-center gap-1.5 rounded-md border border-[#2A2C32] bg-[#141517] px-2.5 py-1.5 text-xs text-[#D1D5DB] transition hover:border-[#3A3D45] hover:text-white disabled:opacity-50"
               >
                 <FileUp className="h-3.5 w-3.5" />
@@ -128,7 +241,28 @@ export function BatchUploadPanel({
               </button>
             </>
           )}
-          {!result && (
+          {submitting && progress && (
+        <div className="space-y-1.5 rounded-lg border border-[#2A2C32] bg-[#141517] px-3.5 py-2.5 text-xs">
+          <div className="flex items-center justify-between text-[11px] text-[#9CA1AA]">
+            <span>
+              {progress.totalChunks > 1
+                ? `Enviando em lotes automáticos (lote ${progress.currentChunk} de ${progress.totalChunks})`
+                : 'Processando arquivos do lote'}
+            </span>
+            <span className="font-medium text-[#E6E7EA]">
+              {progress.done} / {progress.total}
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#25272B]">
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${Math.round((progress.done / Math.max(progress.total, 1)) * 100)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {!result && (
             <button
               type="button"
               disabled={submitting || files.length === 0}
@@ -138,7 +272,9 @@ export function BatchUploadPanel({
               {submitting ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Importando {files.length} nota(s)...
+                  {progress && progress.totalChunks > 1
+                    ? `Enviando lote ${progress.currentChunk}/${progress.totalChunks} (${progress.done}/${progress.total})...`
+                    : `Importando ${files.length} nota(s)...`}
                 </>
               ) : (
                 <>
@@ -168,6 +304,27 @@ export function BatchUploadPanel({
           >
             <X className="h-3.5 w-3.5" />
           </button>
+        </div>
+      )}
+
+      {submitting && progress && (
+        <div className="space-y-1.5 rounded-lg border border-[#2A2C32] bg-[#141517] px-3.5 py-2.5 text-xs">
+          <div className="flex items-center justify-between text-[11px] text-[#9CA1AA]">
+            <span>
+              {progress.totalChunks > 1
+                ? `Enviando em lotes automáticos (lote ${progress.currentChunk} de ${progress.totalChunks})`
+                : 'Processando arquivos do lote'}
+            </span>
+            <span className="font-medium text-[#E6E7EA]">
+              {progress.done} / {progress.total}
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#25272B]">
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${Math.round((progress.done / Math.max(progress.total, 1)) * 100)}%` }}
+            />
+          </div>
         </div>
       )}
 
@@ -256,7 +413,7 @@ export function BatchUploadPanel({
 
       <ul className="divide-y divide-[#25272B] rounded-lg border border-[#25272B] bg-[#141517]">
         {files.map((file, idx) => {
-          const itemRes = result?.resultados[idx];
+          const itemRes = result?.resultados[idx] ?? liveResults[idx];
           return (
             <li
               key={`${file.name}-${file.size}-${file.lastModified}-${idx}`}

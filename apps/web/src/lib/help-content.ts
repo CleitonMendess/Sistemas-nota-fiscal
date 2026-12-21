@@ -94,8 +94,8 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         title: 'Selecione 1 ou vários arquivos',
-        description: 'Com 1 arquivo, o formulário é preenchido automaticamente para revisão. Com 2 a 20 arquivos, a fila de lote abre na mesma tela.',
-        tip: 'Você pode misturar XML e PDF na mesma seleção (máx. 10 MB por arquivo e 50 MB por lote).',
+        description: 'Com 1 arquivo, o formulário é preenchido automaticamente para revisão. Com 2 a 50 arquivos, a fila de lote abre na mesma tela e envia automaticamente em lotes de até 20.',
+        tip: 'Você pode misturar XML e PDF na mesma seleção (máx. 10 MB por arquivo e 50 MB por lote enviado à API).',
       },
       {
         title: 'Leitura automática dos documentos',
@@ -197,7 +197,7 @@ export const HELP_FAQS: HelpFaqItem[] = [
   {
     id: 'faq-lote-limite',
     question: 'Quantos arquivos posso enviar de uma vez no envio em lote?',
-    answer: 'Você pode selecionar até 20 arquivos (PDF ou XML) por envio, com limite de 10 MB por arquivo e 50 MB no total do lote.',
+    answer: 'Você pode selecionar até 50 arquivos (PDF ou XML) de uma vez. Acima de 20 arquivos, o sistema divide e envia automaticamente em lotes de até 20 (máx. 10 MB por arquivo e 50 MB por lote).',
     roles: 'ALL',
     tags: ['lote', 'upload', 'multiplos', 'limite', 'arquivos'],
   },
@@ -293,7 +293,7 @@ const CONTEXTUAL_HELP: ContextualHelpEntry[] = [
     routePrefix: '/notas/nova',
     title: 'Registrar Nota (Individual ou Lote)',
     tips: [
-      'Clique em Importar NF-e (XML / PDF) e selecione 1 arquivo (formulário) ou até 20 arquivos juntos (fila de lote).',
+      'Clique em Importar NF-e (XML / PDF) e selecione 1 arquivo (formulário) ou até 50 arquivos juntos (fila de lote automática).',
       'PDFs escaneados ou fotos são lidos automaticamente pelo sistema.',
       'Se algum arquivo do lote falhar ou já existir, os demais continuam sendo importados normalmente.',
     ],
@@ -359,7 +359,7 @@ const FALLBACK_CONTEXTUAL: ContextualHelpEntry = {
   routePrefix: '/',
   title: 'Ajuda Rápida OPME NF-e',
   tips: [
-    'Use Registrar Nota para enviar 1 ou até 20 arquivos PDF/XML de uma vez.',
+    'Use Registrar Nota para enviar 1 ou até 50 arquivos PDF/XML de uma vez.',
     'Acompanhe o andamento de cada nota em Notas Fiscais OPME.',
     'Acesse a Central de Ajuda completa para ver todas as regras e perguntas frequentes.',
   ],

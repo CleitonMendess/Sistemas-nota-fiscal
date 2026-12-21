@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowLeft, CheckCircle2, FileUp, Lock, Plus, Trash2, X } from 'lucide-react';
 import { currentMonthSaoPaulo, todaySaoPaulo } from '@opme/shared';
 import { AppShell } from '@/components/AppShell';
-import { BatchUploadPanel } from '@/components/notas/BatchUploadPanel';
+import { BATCH_MAX_SELECTED_FILES, BatchUploadPanel } from '@/components/notas/BatchUploadPanel';
 import { useAuth } from '@/contexts/AuthContext';
 import { ApiError, apiFetch, apiUploadPdf, generateIdempotencyKey } from '@/lib/api';
 
@@ -127,9 +127,11 @@ export default function NovaNotaPage() {
           );
           if (!exists) merged.push(f);
         }
-        if (merged.length > 20) {
-          setError('Máximo de 20 arquivos por envio. Apenas os 20 primeiros foram mantidos.');
-          return merged.slice(0, 20);
+        if (merged.length > BATCH_MAX_SELECTED_FILES) {
+          setError(
+            `Máximo de ${BATCH_MAX_SELECTED_FILES} arquivos por seleção. Apenas os ${BATCH_MAX_SELECTED_FILES} primeiros foram mantidos.`,
+          );
+          return merged.slice(0, BATCH_MAX_SELECTED_FILES);
         }
         return merged;
       });
