@@ -1,0 +1,65 @@
+{
+  "slug": "013-filtros-notas-fornecedor-ux",
+  "title": "Filtros de Notas (UX/Design) e Ordenação Padrão por Data de Cirurgia",
+  "stack": ["frontend"],
+  "spec_path": ".specs/013-filtros-notas-fornecedor-ux/SPEC.md",
+  "test_commands": [
+    "pnpm --filter @opme/web typecheck",
+    "pnpm --filter @opme/web test"
+  ],
+  "tasks": [
+    {
+      "id": "T1_TDD_RED_FILTERS",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-red",
+      "summary": "Criar testes unitários para geração de opções de mês (Referência), injeção de mês da URL, labels curtas e reset de ordenação padrão dataCirurgia desc.",
+      "depends_on": [],
+      "owned_files": [
+        "apps/web/test/notas-filters.spec.ts"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T2_BUILD_MONTH_OPTIONS",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Implementar utilitário apps/web/src/lib/month-options.ts para substituir <input type=month> com rótulos pt-BR e suporte a mês externo via URL.",
+      "depends_on": ["T1_TDD_RED_FILTERS"],
+      "owned_files": [
+        "apps/web/src/lib/month-options.ts"
+      ],
+      "acceptance_refs": ["AC-02"]
+    },
+    {
+      "id": "T3_BUILD_FILTERS_BAR",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Criar componente acessível e responsivo NotasFiltersBar com legendas curtas com sombra sutil, chips de filtros ativos, seletor de Referência e visual claro/escuro consistente.",
+      "depends_on": ["T2_BUILD_MONTH_OPTIONS"],
+      "owned_files": [
+        "apps/web/src/components/notas/NotasFiltersBar.tsx"
+      ],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    },
+    {
+      "id": "T4_BUILD_NOTAS_PAGE",
+      "agent": "02-frontend-dev",
+      "phase": "build",
+      "summary": "Integrar NotasFiltersBar em /notas garantindo ordenação padrão dataCirurgia desc no carregamento inicial e no botão Limpar.",
+      "depends_on": ["T3_BUILD_FILTERS_BAR"],
+      "owned_files": [
+        "apps/web/src/app/notas/page.tsx"
+      ],
+      "acceptance_refs": ["AC-01", "AC-04"]
+    },
+    {
+      "id": "T5_TDD_GREEN_VERIFY",
+      "agent": "05-qa-test-engineer",
+      "phase": "tdd-green",
+      "summary": "Executar typecheck e vitest de @opme/web validando AC-01..AC-04 e regressão zero.",
+      "depends_on": ["T4_BUILD_NOTAS_PAGE"],
+      "owned_files": [],
+      "acceptance_refs": ["AC-01", "AC-02", "AC-03", "AC-04"]
+    }
+  ]
+}

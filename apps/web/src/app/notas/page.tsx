@@ -9,12 +9,11 @@ import {
   FileSpreadsheet,
   FileText,
   Printer,
-  RotateCcw,
-  Search,
 } from 'lucide-react';
 import { formatCurrencyBr, formatDateBr } from '@opme/shared';
 import { AppShell } from '@/components/AppShell';
 import { StatusBadge } from '@/components/StatusBadge';
+import { NotasFiltersBar, type NotasFiltersValues } from '@/components/notas/NotasFiltersBar';
 import { useAuth } from '@/contexts/AuthContext';
 import { apiFetch, apiFetchCached, prefetchNotaDetail } from '@/lib/api';
 import type { ReportNotaItem } from '@/lib/reports';
@@ -265,6 +264,53 @@ function NotasRelatorioContent() {
     setDataCirurgiaFim('');
     setVencimentoStatus('');
     setConferida('');
+    setSortBy('dataCirurgia');
+    setOrder('desc');
+    setPage(1);
+  };
+
+  const handleFilterChange = <K extends keyof NotasFiltersValues>(
+    key: K,
+    value: NotasFiltersValues[K],
+  ) => {
+    switch (key) {
+      case 'fornecedorId':
+        setFornecedorId(String(value));
+        break;
+      case 'tipo':
+        setTipo(String(value));
+        break;
+      case 'paciente':
+        setPaciente(String(value));
+        break;
+      case 'busca':
+        setBusca(String(value));
+        break;
+      case 'status':
+        setStatus(String(value));
+        break;
+      case 'mesReferencia':
+        setMesReferencia(String(value));
+        break;
+      case 'dataEmissaoInicio':
+        setDataEmissaoInicio(String(value));
+        break;
+      case 'dataEmissaoFim':
+        setDataEmissaoFim(String(value));
+        break;
+      case 'dataCirurgiaInicio':
+        setDataCirurgiaInicio(String(value));
+        break;
+      case 'dataCirurgiaFim':
+        setDataCirurgiaFim(String(value));
+        break;
+      case 'sortBy':
+        setSortBy(value as typeof sortBy);
+        break;
+      case 'order':
+        setOrder(value as typeof order);
+        break;
+    }
     setPage(1);
   };
 
@@ -411,172 +457,27 @@ function NotasRelatorioContent() {
         </div>
       )}
 
-      {/* Filtros compactos */}
-      <div className="mb-3 space-y-2 rounded-lg border border-[#25272B] bg-[#18191B] p-3">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          {user?.perfil === 'ADMIN' ? (
-            <select
-              aria-label="Fornecedor"
-              value={fornecedorId}
-              onChange={(e) => {
-                setFornecedorId(e.target.value);
-                setPage(1);
-              }}
-              className="rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-            >
-              <option value="">Todos os fornecedores</option>
-              {fornecedores.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.razaoSocial}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <select
-              aria-label="Tipo"
-              value={tipo}
-              onChange={(e) => {
-                setTipo(e.target.value);
-                setPage(1);
-              }}
-              className="rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-            >
-              <option value="">Todos os tipos</option>
-              <option value="VENDA_DIRETA">Venda Direta</option>
-              <option value="REMESSA">Consignação</option>
-            </select>
-          )}
-
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#6E737D]" />
-            <input
-              type="text"
-              value={paciente}
-              onChange={(e) => {
-                setPaciente(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Nome do paciente..."
-              className="w-full rounded-md border border-[#2A2C32] bg-[#131416] py-1.5 pl-8 pr-2.5 text-xs text-[#E6E7EA] placeholder-[#6E737D] focus:border-[#5EA89E] focus:outline-none"
-            />
-          </div>
-
-          <input
-            type="text"
-            value={busca}
-            onChange={(e) => {
-              setBusca(e.target.value);
-              setPage(1);
-            }}
-            placeholder="NF-e, guia, convênio, cirurgião..."
-            className="w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-xs text-[#E6E7EA] placeholder-[#6E737D] focus:border-[#5EA89E] focus:outline-none"
-          />
-
-          <select
-            aria-label="Status"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1.5 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-          >
-            <option value="">Todos os status</option>
-            <option value="PENDENTE">Pendente</option>
-            <option value="APRAZADA">Selecionada p/ pgto</option>
-            <option value="EM_ANALISE_GLOSA">Em Análise</option>
-            <option value="PAGA">Liquidado</option>
-          </select>
-        </div>
-
-        <div className="grid gap-2 border-t border-[#25272B] pt-2 sm:grid-cols-3 lg:grid-cols-6">
-          <div>
-            <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#7C818B]">
-              Referência
-            </label>
-            <input
-              type="month"
-              value={mesReferencia}
-              onChange={(e) => {
-                setMesReferencia(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2 py-1 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#7C818B]">
-              Emissão (De)
-            </label>
-            <input
-              type="date"
-              value={dataEmissaoInicio}
-              onChange={(e) => {
-                setDataEmissaoInicio(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2 py-1 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#7C818B]">
-              Emissão (Até)
-            </label>
-            <input
-              type="date"
-              value={dataEmissaoFim}
-              onChange={(e) => {
-                setDataEmissaoFim(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2 py-1 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#7C818B]">
-              Cirurgia (De)
-            </label>
-            <input
-              type="date"
-              value={dataCirurgiaInicio}
-              onChange={(e) => {
-                setDataCirurgiaInicio(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2 py-1 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#7C818B]">
-              Cirurgia (Até)
-            </label>
-            <input
-              type="date"
-              value={dataCirurgiaFim}
-              onChange={(e) => {
-                setDataCirurgiaFim(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-md border border-[#2A2C32] bg-[#131416] px-2 py-1 text-xs text-[#E6E7EA] focus:border-[#5EA89E] focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-[#2A2C32] bg-[#131416] px-2.5 py-1 text-xs font-medium text-[#C9CCD1] hover:bg-[#212328]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Limpar
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* Barra de filtros redesenhada (sem placeholder nativo de mês, com sombras sutis e chips ativos) */}
+      <NotasFiltersBar
+        isAdmin={user?.perfil === 'ADMIN'}
+        fornecedores={fornecedores}
+        values={{
+          fornecedorId,
+          tipo,
+          paciente,
+          busca,
+          status,
+          mesReferencia,
+          dataEmissaoInicio,
+          dataEmissaoFim,
+          dataCirurgiaInicio,
+          dataCirurgiaFim,
+          sortBy,
+          order,
+        }}
+        onChange={handleFilterChange}
+        onClear={clearFilters}
+      />
 
       {/* Resumo compacto */}
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E2DD] bg-[#FAF9F6] px-3.5 py-1.5 text-xs text-slate-700 dark:border-[#25272B] dark:bg-[#18191B] dark:text-[#9CA1AA]">
